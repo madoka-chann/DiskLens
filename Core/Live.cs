@@ -13,6 +13,34 @@ namespace DiskLens
     {
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] input, int inLength, byte[] output, int outLength, out int returned, IntPtr overlapped);
+        [StructLayout(LayoutKind.Sequential)]
+        struct FileId
+        {
+            public int Size, Type;
+            public long Id, High;
+        }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern SafeFileHandle OpenFileById(SafeFileHandle hint, ref FileId id, uint access, uint share, IntPtr security, uint flags);
+        static string ResolveName(SafeFileHandle hint, long id, string parent)
+        {
+            var key = new FileId { Size = Marshal.SizeOf<FileId>(), Id = id };
+            using var file = OpenFileById(hint, ref key, 0x80, 7, IntPtr.Zero, 0x02200000);
+            if (file.IsInvalid)
+                return null;
+            var output = new StringBuilder(512);
+            uint count = Win.GetFinalPathNameByHandleW(file, output, (uint)output.Capacity, 0);
+            if (count >= output.Capacity && count < 32768)
+            {
+                output.EnsureCapacity((int)count + 1);
+                count = Win.GetFinalPathNameByHandleW(file, output, (uint)output.Capacity, 0);
+            }
+            if (count == 0 || count >= output.Capacity)
+                return null;
+            var path = output.ToString();
+            if (!path.StartsWith(@"\\?\") || !F.Eq(F.Dir(path.Substring(4)), parent))
+                return null;
+            return F.Leaf(path);
+        }
         static SafeFileHandle Open(string root)
         {
             return Win.CreateFileW(@"\\?\" + root.Substring(0, 3), 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
@@ -36,6 +64,7 @@ namespace DiskLens
             if (now[1] == old[1])
                 return paths;
             var dirs = t.Root.Dirs().GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First());
+            var newDirs = new Dictionary<long, string>();
             using (var h = Open(t.Location))
             {
                 if (h.IsInvalid)
@@ -46,7 +75,8 @@ namespace DiskLens
                 Buffer.BlockCopy(BitConverter.GetBytes(0x8000B3FFu), 0, input, 8, 4);
                 Buffer.BlockCopy(BitConverter.GetBytes(now[0]), 0, input, 32, 8);
                 input[40] = input[42] = 2;
-                int pages = 0;
+                int pages = 0, lookups = 0;
+                var resolved = new Dictionary<(long, long), string>();
                 while (start < now[1])
                 {
                     token.ThrowIfCancellationRequested();
@@ -70,14 +100,47 @@ namespace DiskLens
                         int len = BitConverter.ToInt32(data, off), size = BitConverter.ToUInt16(data, off + 56), index = BitConverter.ToUInt16(data, off + 58);
                         if (len < 60 || off + len > length || size > 0 && (index < 60 || index + size > len))
                             return null;
-                        Node parent;
-                        if (dirs.TryGetValue(BitConverter.ToInt64(data, off + 16), out parent))
+                        long parentId = BitConverter.ToInt64(data, off + 16);
+                        if (newDirs.TryGetValue(parentId, out var parentPath) || dirs.TryGetValue(parentId, out _))
                         {
-                            var file = size == 0 ? "" : Encoding.Unicode.GetString(data, off + index, size);
-                            string path = F.Join(parent.Path, file);
+                            parentPath ??= dirs[parentId].Path;
+                            if ((size & 1) != 0)
+                                return null;
+                            long id = BitConverter.ToInt64(data, off + 8);
+                            string file;
+                            if (size == 0)
+                            {
+                                // A restricted journal can omit names. Check prior links
+                                // and resolve the exact file by ID, never enumerate the parent.
+                                if (dirs.TryGetValue(parentId, out var existing))
+                                    foreach (var child in existing.Children.Where(c => c.Id == id && !c.Skipped))
+                                        paths.Add(child.Path);
+                                if (!resolved.TryGetValue((parentId, id), out file))
+                                {
+                                    if (++lookups > 4096)
+                                        return null;
+                                    resolved[(parentId, id)] = file = ResolveName(h, id, parentPath);
+                                }
+                                if (file == null)
+                                {
+                                    if ((BitConverter.ToUInt32(data, off + 40) & 0x1200) == 0)
+                                        t.NeedsReview = true;
+                                    off += len;
+                                    continue;
+                                }
+                            }
+                            else
+                                file = Encoding.Unicode.GetString(data, off + index, size);
+                            if (file is "." or ".." || file.IndexOfAny(['\\', '/', ':', '\0']) >= 0)
+                                return null;
+                            string path = F.Join(parentPath, file);
                             if (!t.Block(path) && !F.Inside(path, Io.Base))
-                                paths.Add(parent.Path);
-                            if (paths.Count > 250)
+                            {
+                                paths.Add(path);
+                                if ((BitConverter.ToUInt32(data, off + 52) & 16) != 0)
+                                    newDirs[id] = path;
+                            }
+                            if (paths.Count > 8192)
                                 return null;
                         }
                         off += len;
@@ -93,7 +156,7 @@ namespace DiskLens
         HashSet<string> dirty = new HashSet<string>(Io.CI);
         readonly object gate = new object();
         readonly DiskTree t;
-        long first, last; bool full;
+        long first, last; bool overflow;
         public bool Running
         {
             get
@@ -123,7 +186,7 @@ namespace DiskLens
                 {
                     lock (gate)
                     {
-                        full = true;
+                        overflow = true;
                         first = last = Io.Now;
                     }
                 };
@@ -144,10 +207,10 @@ namespace DiskLens
                     return;
             lock (gate)
             {
-                if (dirty.Count > 200)
-                    full = true;
-                if (!full)
-                    dirty.Add(F.Dir(path));
+                if (dirty.Count >= 8192)
+                    overflow = true;
+                else
+                    dirty.Add(path);
                 last = Io.Now;
                 if (first == 0)
                     first = last;
@@ -159,8 +222,10 @@ namespace DiskLens
             {
                 if (first == 0 || !immediate && Io.Now - first < 25 && Io.Now - last < 3)
                     return new string[0];
-                string[] list = full ? new[] { t.Location } : dirty.ToArray();
-                full = false;
+                if (overflow)
+                    dirty.Add(t.Location);
+                string[] list = dirty.ToArray();
+                overflow = false;
                 first = last = 0;
                 dirty.Clear();
                 return list;
@@ -175,7 +240,11 @@ namespace DiskLens
             }
         }
     }
-    internal sealed class Engine
+    internal sealed class IndexRequired : IOException
+    {
+        public IndexRequired() : base(L.T("没有可用索引，请手动扫描。", "No usable index. Start a scan.")) { }
+    }
+    internal sealed partial class Engine
     {
         internal readonly Rules Rules;
         internal readonly CancellationToken Token;
@@ -187,10 +256,10 @@ namespace DiskLens
             Rules = rules;
             Token = token;
         }
-        public Catalog Catalog(DiskTree t)
+        public Catalog Catalog(DiskTree t, Catalog previous = null)
         {
             Tree = t;
-            return new Recognizer(t, Days, Token).Run(Activity, Browsers, Apps);
+            return new Recognizer(t, Days, Token).Run(Activity, Browsers, Apps, previous);
         }
         public Catalog Build(string path, bool force, bool save, Action<Catalog> preview = null)
         {
@@ -200,47 +269,37 @@ namespace DiskLens
             stamp.Init(path);
             string changes = stamp.IndexFile + ".cursor";
             DiskTree t = Tree = stamp;
-            if (!force && File.Exists(stamp.IndexFile) && stamp.Load(path, Token))
+            Recovered = false;
+            bool checkpoint = force;
+            if (force)
             {
-                var old = Io.Load<long[]>(changes);
-                var paths = Changes.Since(t, old, cursor, Token);
-                if (paths == null || paths.Count > 0)
+                t.Scan(path, Threads, Token);
+            }
+            else
+            {
+                if (!File.Exists(t.IndexFile) || !t.Load(path, Token))
+                    throw new IndexRequired();
+                Recovered = true;
+                bool wasIncomplete = t.NeedsReview;
+                var paths = Changes.Since(t, Io.Load<long[]>(changes), cursor, Token);
+                if (paths == null)
+                    t.NeedsReview = true;
+                else if (paths.Count > 0)
                 {
                     if (preview != null)
                     {
-                        var r = Io.Load<Catalog>(t.ReportFile);
-                        if (r != null && r.createdAt == t.Stamp && r.key == t.Key && r.language == (L.En ? "en" : "zh"))
-                        {
-                            r.Wire(false);
-                            preview(r);
-                        }
+                        var previous = Last(path, false);
+                        if (previous != null)
+                            preview(previous);
                     }
+                    t.Patch(paths, Token);
                 }
-                if (paths == null)
-                    t = null;
-                else
-                {
-                    try
-                    {
-                        if (paths.Count > 0)
-                            t.Patch(paths, Threads, Token);
-                        Recovered = true;
-                    }
-                    catch (OperationCanceledException) { throw; }
-                    catch { t = null; }
-                }
-            }
-            else
-                t = null;
-            if (t == null)
-            {
-                Tree = t = new DiskTree(Rules);
-                t.Scan(path, Threads, Token);
+                checkpoint = paths?.Count > 0 || wasIncomplete != t.NeedsReview;
             }
             var fresh = Catalog(t);
-            fresh.createdAt = t.Stamp = Io.Now;
+            fresh.createdAt = t.Stamp;
             if (save)
-                Persist(fresh, cursor);
+                Persist(fresh, cursor, checkpoint);
             return fresh;
         }
         public void Persist(Catalog report, long[] cursor = null, bool saveIndex = true)

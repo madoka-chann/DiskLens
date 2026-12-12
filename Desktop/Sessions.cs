@@ -21,7 +21,7 @@ internal sealed partial class Desk
         public Engine Worker;
         public CancellationTokenSource Cancel = new();
         public long LastCheckpoint, LastRefresh;
-        public bool Refreshing;
+        public bool Refreshing, FullScan;
         public string Preview;
 
         public DiskSession(string root, bool sample = false)
@@ -100,6 +100,11 @@ internal sealed partial class Desk
             ShowProgress();
             return;
         }
+        if (data == null)
+        {
+            ShowNoIndex();
+            return;
+        }
         long free = demo ? -1 : Io.Free(path);
         if (free >= 0)
             data.volumeFree = free;
@@ -109,7 +114,7 @@ internal sealed partial class Desk
 
     public void Scan(string dest, bool force)
     {
-        if (cleaning || closed)
+        if (cleaning || closed || showingResult)
             return;
         dest = Io.Full(string.IsNullOrEmpty(dest) ? Io.Os : dest);
         var session = sessions.FirstOrDefault(s => F.Eq(s.Root, dest));
@@ -168,6 +173,7 @@ internal sealed partial class Desk
 
     async void Build(DiskSession session, bool force)
     {
+        session.FullScan = force;
         var worker = session.Worker = NewEngine(session.Cancel.Token);
         if (session == active)
             ShowProgress();
@@ -192,6 +198,14 @@ internal sealed partial class Desk
             session.Worker = null;
             session.LastCheckpoint = Io.Now;
             Load(session, result);
+        }
+        catch (IndexRequired)
+        {
+            if (closed || worker != session.Worker)
+                return;
+            session.Worker = null;
+            if (session == active)
+                ShowNoIndex();
         }
         catch (Exception e)
         {

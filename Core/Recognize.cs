@@ -135,13 +135,23 @@ namespace DiskLens
                     return true;
             return false;
         }
-        public Catalog Run(bool activitySignals = true, bool browsers = true, bool apps = true)
+        Dictionary<string, Group> previousApps;
+        public Catalog Run(bool activitySignals = true, bool browsers = true, bool apps = true, Catalog previous = null)
         {
+            report.needsReview = tree.NeedsReview;
             Stopwatch sw = Stopwatch.StartNew();
             dirs = tree.Root.Dirs().ToList();
             foreach (Node n in tree.Root.All())
                 n.Category = null;
-            if (activitySignals)
+            if (previous != null)
+            {
+                // An index delta must not rediscover session histories and Prefetch files.
+                previousApps = previous.things.Where(g => g.kind == "app").DistinctBy(g => g.id).ToDictionary(g => g.id);
+                if (activitySignals)
+                    foreach (var group in previous.things.Where(g => g.kind == "project" && g.activitySource != T("文件改动", "File changes")))
+                        Signal(group.path, group.lastActive, group.activitySource);
+            }
+            else if (activitySignals)
                 Signals();
             if (!tree.External)
             {

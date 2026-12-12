@@ -107,6 +107,7 @@ namespace DiskLens
     {
         public long createdAt, volumeTotal, volumeFree, scanned, files, folders, denied, skipped, duplicates;
         public int days = 30;
+        public bool needsReview, numbersExpired;
         public string language, root, key;
         public List<Group> things = new List<Group>();
         public Dictionary<string, long> categories = new Dictionary<string, long>();

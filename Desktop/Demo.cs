@@ -86,6 +86,25 @@ namespace DiskLens
             r.Wire(true);
             return r;
         }
+        public static void Complete(Catalog report, Choice choice)
+        {
+            var group = choice.Group;
+            group.items.Remove(choice);
+            if (group.items.Count == 0)
+                report.things.Remove(group);
+            foreach (var n in choice.Nodes)
+            {
+                n.Parent.Kids.Remove(n);
+                n.Parent.Size -= n.Size;
+                report.categories[group.kind] -= n.Size;
+                report.scanned -= n.Size;
+                report.files -= n.Files;
+            }
+            if (choice.tier == 1)
+                report.volumeFree += choice.estimate;
+            report.Tree.Bytes = report.Tree.Root.Size = report.scanned;
+            report.Wire(true);
+        }
         public static List<History.Day> Days(Catalog c)
         {
             var list = new List<History.Day>();

@@ -40,7 +40,7 @@ internal sealed class DiskLensApp : Application
         {
             string[] args = desktop.Args ?? [];
             bool test = args.Contains("--ui-test");
-            bool demo = args.Contains("--demo") || test && !args.Contains("--scan");
+            bool demo = args.Contains("--demo") || test && !args.Contains("--scan") && !args.Contains("--open");
             if (test)
                 Io.Base = Path.Combine(AppContext.BaseDirectory, "test-output", "state");
             var prefs = demo ? new Settings { Language = "zh", Appearance = "light" } : Settings.Read();
@@ -55,12 +55,15 @@ internal sealed class DiskLensApp : Application
             var ui = new Desk(prefs, demo, test);
             desktop.MainWindow = ui.W;
             int pos = Array.IndexOf(args, "--scan");
+            bool explicitScan = pos >= 0 && pos + 1 < args.Length;
+            if (!explicitScan)
+                pos = Array.IndexOf(args, "--open");
             string root = pos >= 0 && pos + 1 < args.Length ? Io.Full(args[pos + 1]) : Io.Os;
             ui.W.Opened += delegate
             {
                 if (ui.Started)
                     return;
-                ui.Start(root);
+                ui.Start(root, !demo && explicitScan);
                 if (test)
                     ui.RunUiTests(desktop);
                 else if (args.Contains("--classic"))

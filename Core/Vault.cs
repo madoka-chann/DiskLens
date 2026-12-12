@@ -16,6 +16,7 @@ namespace DiskLens
     {
         public int Done, Miss; public long Total;
         public List<string> Messages = new List<string>();
+        internal readonly List<string> ChangedPaths = new();
         public string Summary
         {
             get
@@ -192,6 +193,8 @@ namespace DiskLens
                             ByHandle(h, to);
                         }
                         result.Done++;
+                        if (op != Operation.Erase)
+                            result.ChangedPaths.Add(e.Path);
                         result.Total += e.Bytes;
                         message = "完成";
                     }

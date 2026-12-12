@@ -188,8 +188,9 @@ internal sealed partial class Desk
     }
     internal async void ConfirmPlan()
     {
-        if (cleaning || working)
+        if (cleaning || working || showingResult || data == null)
             return;
+        var reviewed = data;
         var plan = new Plan(Picks(), data.Tree);
         if (plan.Items.Count == 0)
             return;
@@ -240,7 +241,9 @@ internal sealed partial class Desk
             button.IsEnabled = check.IsChecked == true;
         };
         await d.Show();
-        if (confirmed)
+        if (confirmed && (reviewed != data || refreshing || working))
+            Notice(T("清单已更新，请重新核对所选项目。", "The report changed. Review your selection again."));
+        else if (confirmed)
             RunPlan(plan);
     }
     bool Ask(Blocker b)
@@ -271,8 +274,12 @@ internal sealed partial class Desk
         if (cleaning)
             return;
         cleaning = true;
-        ForgetOthers();
-        active.Stop();
+        // Keep independent volumes and their live trackers. Overlapping views
+        // of this root must not serve a pre-cleanup selection.
+        foreach (var s in sessions.ToArray())
+            if (s != active && (F.Inside(path, s.Root) || F.Inside(s.Root, path)))
+                Forget(s);
+        active.Cancel.Cancel();
         var cancel = active.Cancel = new CancellationTokenSource();
         var token = cancel.Token;
         var before = demo ? data.volumeFree : Io.Free(path);
@@ -360,26 +367,23 @@ internal sealed partial class Desk
                         break;
                     signal(c, null);
                     await Task.Delay(220);
+                    Demo.Complete(data, c);
                     signal(c, new LogEntry { result = "done", freed = c.tier == 1 ? c.estimate : 0, trash = c.tier == 2 ? c.estimate : 0, method = c.action.Description() });
                 }
             }
             else
             {
-                await Task.Run(() =>
-                {
-                    var e = NewEngine(token);
-                    var fresh = e.Build(path, true, false);
-                    var run = new Executor(rules, path, token) { Prompt = Ask, Signal = (x, y) => Dispatcher.UIThread.Invoke(new Action(() => signal(x, y))) };
-                    try
-                    {
-                        run.Run(plan.Items, fresh);
-                    }
-                    finally { Engine.Invalidate(data); }
-                });
+                var e = NewEngine(token);
+                var run = new Executor(rules, path, token) { Prompt = Ask, Signal = (x, y) => Dispatcher.UIThread.Invoke(new Action(() => signal(x, y))) };
+                var source = data;
+                var watcher = live;
+                active.Report = await Task.Run(() => e.Clean(source, plan.Items, run, watcher));
+                active.LastCheckpoint = Io.Now;
+                error = run.LogWarning;
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { error = ex.Message; }
+        catch (Exception ex) { error = ex.Message; data.needsReview = data.Tree.NeedsReview = true; }
         clock.Stop();
         Text("Heading").Text = token.IsCancellationRequested ? T("已停止", "Stopped") : T("清理结果", "Results");
         headline.Text = ok + T(" 项完成   ·   ", " done   ·   ") + (done - ok) + T(" 项未完成   ·   ", " incomplete   ·   ") + (plan.Items.Count - done) + T(" 项未运行", " pending");
@@ -387,11 +391,23 @@ internal sealed partial class Desk
         selected.Clear();
         perDrive.Clear();
         Bar.Children.Clear();
+        active.Cancel = new CancellationTokenSource();
+        active.LastRefresh = Io.Now;
         cleaning = false;
-        El<StackPanel>("Bottom").IsEnabled = true;
-        Put(Bar, Button(T("完成", "Done"), () => { showPlan = false; Forget(active); Scan(path, true); }, "primary"));
-        Status(T("点击完成后重新扫描。", "Click Done to refresh results."));
-        active.LastRefresh = Io.Now + 86400;
+        showingResult = true;
+        UpdateTray();
+        Put(Bar, Button(T("完成", "Done"), () =>
+        {
+            showingResult = showPlan = false;
+            El<StackPanel>("Bottom").IsEnabled = true;
+            expanded.Clear();
+            mapPath = query = "";
+            page = "overview";
+            Display();
+        }, "primary"));
+        Status(error == null ? T("清单已更新，点击完成返回概览。", "List updated. Click Done for the overview.") : error, error != null);
+        if (!demo && data.files >= 100000)
+            _ = ReleaseOldIndex();
         El<ScrollViewer>("Viewer").ScrollToHome();
     }
 }

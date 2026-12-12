@@ -84,6 +84,29 @@ internal sealed partial class Desk
                 throw new Exception("Altered update accepted");
             Write("PASS update digest");
             var args = Environment.GetCommandLineArgs();
+            if (!demo && args.Contains("--open"))
+            {
+                var elapsed = Stopwatch.StartNew();
+                while (working && elapsed.Elapsed.TotalSeconds < 120)
+                    await Task.Delay(100);
+                if (working || active.FullScan)
+                    throw new Exception("Opening a location started a scan");
+                if (data == null)
+                {
+                    if (!Main.GetVisualDescendants().OfType<Button>().Any())
+                        throw new Exception("No manual scan button");
+                    Write("PASS waiting for explicit scan");
+                }
+                else
+                {
+                    if (data.Tree.Root == null)
+                        throw new Exception("Invalid saved index");
+                    Write("PASS existing index opens without a scan");
+                }
+                Write("UI PASS");
+                desktop.Shutdown(0);
+                return;
+            }
             int other = Array.IndexOf(args, "--switch-test");
             if (!demo && other >= 0)
             {
@@ -184,6 +207,12 @@ internal sealed partial class Desk
                 if (cleaning)
                     throw new Exception("Simulation did not finish");
                 await Capture(W, "result");
+                var done = Bar.Children.OfType<Button>().Single();
+                done.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+                if (working || data != original || showingResult || data.Items.Any(i => selection.Contains(i.id)) ||
+                    data.categories.Values.Sum() != data.scanned || page != "overview")
+                    throw new Exception("Done did not retain the adjusted report");
+                Write("PASS Done shows remaining items without a scan");
             }
             Write("UI PASS");
             desktop.Shutdown(0);
@@ -208,6 +237,8 @@ internal sealed partial class Desk
                 ClickDrive(root);
             else
                 Scan(root, false);
+            if (working && !active.FullScan && active.Report == null)
+                Scan(root, true);
         }
         Choose(first.Root);
         if (active.Worker != pending)

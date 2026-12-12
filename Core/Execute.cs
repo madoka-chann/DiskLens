@@ -152,6 +152,12 @@ namespace DiskLens
         public Func<Blocker, bool> Prompt = null;
         public Action<Choice, LogEntry> Signal = null;
         public readonly List<LogEntry> Log = new List<LogEntry>();
+        // Record actual operations, including the part of a multi-file item
+        // that completed before a later failure or cancellation.
+        internal readonly HashSet<Node> Removed = new();
+        internal readonly HashSet<string> Touched = new(Io.CI);
+        internal bool ExternalChanges;
+        public string LogWarning;
         public Executor(Rules rules, string path, CancellationToken token)
         {
             this.rules = rules;
@@ -202,7 +208,19 @@ namespace DiskLens
                 token.ThrowIfCancellationRequested();
                 Require(!F.Eq(x.Name, ".git") && !x.Skipped && !x.Denied, T("含受保护项目", "Protected child"));
                 if (x.IsDir)
+                {
+                    // No disk walk to rediscover the plan. Check each approved
+                    // directory against its recorded children before any mutation.
+                    Match(x, x.Path);
+                    var expected = x.Children.Select(y => y.Name).ToHashSet(StringComparer.Ordinal);
+                    foreach (var entry in Directory.EnumerateFileSystemEntries(x.Path))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Require(expected.Remove(F.Leaf(entry)), T("目录中有新文件，请重新核对。", "Directory contents changed."));
+                    }
+                    Require(expected.Count == 0, T("目录内容已变化。", "Directory contents changed."));
                     continue;
+                }
                 string file = x.Path;
                 Match(x, file, database && changedDatabases.Contains(file));
                 if (database)
@@ -236,6 +254,14 @@ namespace DiskLens
                 if (!Win.SetFileInformationByHandle(h, 4, new byte[] { 1, 0, 0, 0 }, 4))
                     throw new IOException(new Win32Exception(Marshal.GetLastWin32Error()).Message + " " + p);
             }
+            if (n.Kids != null)
+                Removed.ExceptWith(n.Kids);
+            Removed.Add(n);
+        }
+        void RecycleNode(Node n)
+        {
+            Recycle.Move(n.Path, token);
+            Removed.Add(n);
         }
         void EnvironmentNote(Node n, LogEntry log)
         {
@@ -289,7 +315,7 @@ namespace DiskLens
                 foreach (var n in c.Nodes)
                 {
                     Match(n, n.Path);
-                    Recycle.Move(n.Path, token);
+                    RecycleNode(n);
                 }
                 return;
             }
@@ -308,6 +334,8 @@ namespace DiskLens
                 Win.Info v;
                 Require(Io.Identity(exe, out v) && F.Inside(exe, app.Folder), T("卸载程序不可用", "Uninstaller unavailable"));
             }
+            ExternalChanges = true;
+            Touched.UnionWith(c.action.paths);
             using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, WorkingDirectory = F.Dir(exe) }))
             {
                 if (p == null)
@@ -320,7 +348,7 @@ namespace DiskLens
             foreach (var n in c.Nodes.Where(x => !F.Eq(x.Path, app.Folder) && Directory.Exists(x.Path)))
             {
                 Verify(n, false);
-                Recycle.Move(n.Path, token);
+                RecycleNode(n);
             }
         }
         Catalog current;
@@ -331,6 +359,7 @@ namespace DiskLens
             if (a.op == "stage")
             {
                 var result = new Vault(rules).Apply(c.Staging, Operation.Stage, null);
+                Touched.UnionWith(result.ChangedPaths);
                 log.message = result.Summary;
                 if (result.Done == 0)
                     throw new StopItem(log.message);
@@ -342,6 +371,17 @@ namespace DiskLens
             if (a.op != "tool" && a.op != "uninstall")
                 Require(c.Nodes.Count > 0, T("没有目标", "No targets"));
             Running(c);
+            if (c.Group.kind == "project")
+            {
+                Require(c.Group.Main != null && Win.Plain(c.Group.path), T("项目路径已变化。", "Project path changed."));
+                foreach (var file in c.Group.Main.Children.Where(x => !x.IsDir && !x.Skipped && !x.Denied))
+                    Match(file, file.Path);
+                foreach (var n in c.Nodes.Where(n => n.IsDir && n.Name.ToLowerInvariant() is "dist" or "out" or "build" or "obj"))
+                    Require(Runner.GitSafe(n.Path, true), T("目录已不再被 Git 忽略。", "No longer Git ignored."));
+            }
+            if (c.Layers != null)
+                foreach (var layer in c.Layers)
+                    Match(layer, layer.Path);
             foreach (var n in c.Nodes)
             {
                 if (a.op == "uninstall" && a.profile != "portable" && F.Eq(n.Path, c.Group.path))
@@ -372,7 +412,7 @@ namespace DiskLens
                     foreach (var n in c.Nodes)
                     {
                         Match(n, n.Path);
-                        Recycle.Move(n.Path, token);
+                        RecycleNode(n);
                     }
                     break;
                 case "uninstall":
@@ -382,6 +422,10 @@ namespace DiskLens
                     if (a.profile == "combined")
                         foreach (var n in c.Nodes.Where(x => !F.Eq(x.Path, a.target)))
                             Delete(n);
+                    ExternalChanges = true;
+                    Touched.UnionWith(a.paths);
+                    if (c.Layers != null)
+                        Touched.UnionWith(c.Layers.Select(l => l.Path));
                     Tools.Execute(c, token);
                     break;
                 case "erase":
@@ -394,6 +438,7 @@ namespace DiskLens
                     foreach (var n in c.Nodes)
                     {
                         token.ThrowIfCancellationRequested();
+                        Touched.Add(n.Path);
                         BrowserStore.Clear(n.Path, n == c.Nodes[0] ? a.profile : "sites");
                         changedDatabases.Add(n.Path);
                     }
@@ -442,10 +487,14 @@ namespace DiskLens
                 e.after = Io.Free(scope);
                 e.freed = e.after < 0 || e.before < 0 ? 0 : Math.Max(0, e.after - e.before);
                 Log.Add(e);
-                e.Save();
+                try { e.Save(); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    LogWarning = T("日志写入失败，后续操作已停止。", "Could not save the journal. Remaining actions stopped. ") + error.Message;
+                }
                 if (Signal != null)
                     Signal(old, e);
-                if (token.IsCancellationRequested)
+                if (token.IsCancellationRequested || LogWarning != null)
                     break;
             }
         }

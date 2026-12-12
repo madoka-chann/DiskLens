@@ -50,7 +50,7 @@ try {
         New-Item -ItemType Directory -Path $out -Force | Out-Null
         $version=([xml](Get-Content -Raw -LiteralPath Directory.Build.props)).Project.PropertyGroup[0].Version
         $zip=Join-Path $out "DiskLens-$version-Windows-x64.zip"
-        $files=@('bin\publish\DiskLens.exe','bin\publish\smd.exe','LICENSE','LICENSE-upstream.txt','licenses','README.md','docs')
+        $files=@('bin\publish\DiskLens.exe','bin\publish\smd.exe','LICENSE','LICENSE-upstream.txt','licenses','README.md','README.en.md','docs')
         Compress-Archive -LiteralPath $files -DestinationPath $zip -CompressionLevel Optimal -Force
         Copy-Item -LiteralPath $files[0],$files[1] -Destination $out -Force
         $digests=foreach($file in @("$out\DiskLens.exe","$out\smd.exe",$zip)){

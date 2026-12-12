@@ -226,7 +226,16 @@ namespace DiskLens
                     string exe = install.Icon;
                     try
                     {
-                        if (!string.IsNullOrEmpty(exe) && File.Exists(exe))
+                        if (previousApps != null)
+                        {
+                            if (previousApps.TryGetValue(g.id, out var previous))
+                            {
+                                g.lastActive = previous.lastActive;
+                                g.activitySource = previous.activitySource;
+                                g.detail = previous.detail;
+                            }
+                        }
+                        else if (!string.IsNullOrEmpty(exe) && File.Exists(exe))
                         {
                             string prefetch = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\Prefetch";
                             if (Directory.Exists(prefetch))

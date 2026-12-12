@@ -88,6 +88,7 @@ namespace DiskLens
         static void Help()
         {
             Console.WriteLine(T("磁盘透视 · smd   只读预演，只有加 --yes 才执行", "DiskLens · smd   Dry run unless --yes is present"));
+            Console.WriteLine(T("首次使用请运行 smd things <路径> --rescan，之后默认读取索引。", "Run smd things <path> --rescan once. Later commands reuse the index."));
             foreach (string cmd in new[]{"things [path] [-v] [--json] [--days 30] [--rescan]","reclaim [path] [--select 1,2] [--add 3,5] [--remove 4] [--yes]",
           "hibernate <project> [--yes]","wake <project>","apps [--json]","uninstall <app> [--keep-app] [--yes]","journal [--json]",
           "top [folder] [-n 20]","scan [folders...] [--threads 8]","bench [folder]","help"})
@@ -96,6 +97,8 @@ namespace DiskLens
         }
         static void Print(Catalog c)
         {
+            if (c.needsReview)
+                Console.WriteLine(T("部分变化未核实，需要时请用 --rescan 手动重扫。", "Some changes are unverified. Use --rescan when needed."));
             Console.WriteLine(c.root + "   " + F.Size(c.scanned) + "   " + c.files.ToString("N0") + T(" 个文件", " files"));
             var plan = new Plan(c.Items.Where(x => x.preselected), c.Tree);
             Console.WriteLine(T("预选可释放 ", "Suggested ") + F.Size(plan.Estimate) + "   " + plan.Items.Count + T(" 项", " items"));
@@ -150,15 +153,15 @@ namespace DiskLens
                     Console.WriteLine(T("仅预演。核对无误后加 --yes 执行。", "Dry run. Add --yes only after review."));
                 return 0;
             }
-            var fresh = engine.Build(c.root, true, false);
+            // Always derive actions from the index and the recognizer, never
+            // execute command arguments from the persisted JSON report.
+            var fresh = engine.Build(c.root, false, false);
             var ex = new Executor(engine.Rules, c.root, engine.Token);
             long before = Io.Free(c.root);
             ex.Signal = (i, e) => { if (!json && e != null) Console.WriteLine(i.number + " " + e.result + "  " + F.Size(e.freed) + "  " + e.message); };
-            try
-            {
-                ex.Run(plan.Items, fresh);
-            }
-            finally { Engine.Invalidate(c); }
+            engine.Clean(fresh, plan.Items, ex);
+            if (ex.LogWarning != null)
+                Console.Error.WriteLine(ex.LogWarning);
             long after = Io.Free(c.root);
             if (json)
                 Console.WriteLine(Io.Json(new
@@ -170,7 +173,7 @@ namespace DiskLens
                 }));
             else
                 Console.WriteLine(F.Size(before) + " → " + F.Size(after));
-            return engine.Token.IsCancellationRequested ? 130 : ex.Log.Any(e => e.result != "done") ? 1 : 0;
+            return engine.Token.IsCancellationRequested ? 130 : ex.LogWarning != null || ex.Log.Any(e => e.result != "done") ? 1 : 0;
         }
         [STAThread]
         public static int Main(string[] args)
@@ -280,7 +283,7 @@ namespace DiskLens
                         string path = Resolve(first);
                         var previous = LogEntry.Recent(10000).Where(e => e.kind == "project" && e.result == "done" && F.Eq(e.group, path) && !string.IsNullOrWhiteSpace(e.restore));
                         var commands = previous.Select(e => WakeLine(path, e.path, e.restore)).Distinct().ToList();
-                        var current = engine.Last(root) ?? engine.Build(root, false, false);
+                        var current = engine.Last(root, false) ?? new Catalog();
                         foreach (var item in current.things.Where(t => t.kind == "project" && F.Eq(t.path, path)).SelectMany(g => g.items))
                             if (item.tier == 1 && !string.IsNullOrEmpty(item.restore))
                                 commands.Add(WakeLine(path, item.path, item.restore));
@@ -294,10 +297,16 @@ namespace DiskLens
                         return 0;
                     }
                     var catalog = cmd == "things" || cmd == "apps" || opt.ContainsKey("--rescan") ? null : engine.Last(root);
-                    if (catalog == null && cmd == "reclaim" && new[] { "--select", "--add", "--remove" }.Any(opt.ContainsKey))
+                    if ((catalog == null || catalog.numbersExpired) && cmd == "reclaim" && new[] { "--select", "--add", "--remove" }.Any(opt.ContainsKey))
                         throw new IOException(T("编号已失效。请先运行 smd things。", "Item numbers expired. Run smd things first."));
                     if (catalog == null)
-                        catalog = engine.Build(root, opt.ContainsKey("--rescan"), true);
+                    {
+                        try { catalog = engine.Build(root, opt.ContainsKey("--rescan"), true); }
+                        catch (IndexRequired)
+                        {
+                            throw new IOException(T("没有可用索引，请先运行 smd things <路径> --rescan。", "No usable index. Run smd things <path> --rescan first."));
+                        }
+                    }
                     if (cmd == "reclaim" && catalog.Tree == null)
                     {
                         var snapshot = new DiskTree(engine.Rules);

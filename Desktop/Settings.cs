@@ -34,6 +34,7 @@ internal sealed partial class Desk
         var d = new Dialog(this, T("磁盘透视 · 使用说明", "DiskLens · Help"), 670);
         d.Text(T("从概览开始", "Getting started"), 16, "Accent", true);
         d.Text(T("选择盘符或文件夹。F5 或 Ctrl+R 重新扫描，Ctrl+F 搜索，Ctrl+, 打开设置。点击分组可展开内容。右键可定位文件。", "Choose a drive or folder. F5 or Ctrl+R refreshes. Ctrl+F searches. Ctrl+, opens Settings. Expand groups or right-click to reveal a file."));
+        d.Text(T("首次使用请点击「开始扫描」。以后直接打开本地索引，清理后按执行结果更新。变更记录不全时会提示，请按需手动重扫。", "Click Start scan once. Future visits open the saved index. Cleanup updates it from completed actions. If events are missing, rescan manually when needed."));
         d.Text(T("核对清理范围", "Review what will change"), 16, "Accent", true);
         d.Text(T("扫描不会删除文件。推荐项只用于预览，必须在核对页确认才执行。可再生内容可能直接删除，个人文件去系统回收站。浏览器记录一旦清除无法还原。若需先暂存旧缓存，请从设置打开暂存工具。", "Scanning never deletes files. Suggestions require confirmation. Rebuildable items may be deleted directly. Personal files are recycled. Browser erasure cannot be undone. Open the staging tool in Settings to preserve old caches first."));
         d.Text(T("本机数据与时间线", "Storage and timeline"), 16, "Accent", true);
@@ -79,7 +80,7 @@ internal sealed partial class Desk
     }
     void Preferences()
     {
-        if (cleaning || demo && working)
+        if (cleaning || showingResult || demo && working)
             return;
         var d = new Dialog(this, T("设置", "Settings"), 680);
         var draft = Io.Parse<Settings>(Io.Json(prefs));
@@ -173,7 +174,7 @@ internal sealed partial class Desk
             {
                 ForgetOthers();
                 Forget(active);
-                Scan(path, true);
+                Scan(path, false);
                 return;
             }
             if (pre)
@@ -372,9 +373,13 @@ internal sealed partial class Desk
                         finally { busy = false; d.Body.IsEnabled = true; }
                         d.Win.Close();
                         Notice(T(result.Summary, "Done " + result.Done + "   Skipped " + result.Miss) + "\n" + string.Join("\n", result.Messages.Take(6)));
-                        ForgetOthers();
-                        if (!working)
-                            Scan(path, true);
+                        if (!working && data != null)
+                        {
+                            if (result.ChangedPaths.Count != 0)
+                                Refresh(result.ChangedPaths.ToArray());
+                            else
+                                Display(true);
+                        }
                     }, operation == Operation.Erase ? "danger" : "outline");
                     Margin(checks, button, M(6));
                 }

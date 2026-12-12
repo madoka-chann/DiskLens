@@ -221,7 +221,7 @@ namespace DiskLens
         public long Id, Allocated, Logical, Write, Created;
         public long Size, Newest, Files;
         public uint Flags;
-        public bool Skipped, Denied, Shared, Incomplete;
+        public bool Skipped, Denied, Shared, Incomplete, Partial;
         public string Category;
         public bool IsDir
         {
@@ -310,7 +310,7 @@ namespace DiskLens
         {
             return All().Where(c => c.IsDir && !c.Skipped && !c.Denied);
         }
-        internal Node Copy(Node parent, CancellationToken token)
+        internal Node Copy(Node parent, CancellationToken token, HashSet<Node> removed = null)
         {
             var result = (Node)MemberwiseClone();
             result.Parent = parent;
@@ -319,7 +319,8 @@ namespace DiskLens
             token.ThrowIfCancellationRequested();
             result.Kids = new List<Node>(Kids.Count);
             foreach (var child in Kids)
-                result.Kids.Add(child.Copy(result, token));
+                if (removed == null || !removed.Contains(child))
+                    result.Kids.Add(child.Copy(result, token, removed));
             return result;
         }
         public string Kind
@@ -355,13 +356,13 @@ namespace DiskLens
             return string.Join("/", Id, Created, Write, Newest, Logical, Size, Files, Flags, stamp);
         }
     }
-    internal sealed class DiskTree
+    internal sealed partial class DiskTree
     {
         public Node Root;
         public string Location, Key, FileSystem;
         public long Folders, Files, Bytes, Skipped, Denied, Duplicates, Stamp, Capacity, Free;
         public double Seconds;
-        public bool Cached, External;
+        public bool Cached, External, NeedsReview;
         public List<string> Errors = new List<string>();
         public volatile string Current;
         public readonly Rules Rules;
@@ -371,14 +372,16 @@ namespace DiskLens
             Rules = r;
         }
         // Share immutable strings, keeping the graph displayed by the UI unchanged.
-        public DiskTree ForPatch(CancellationToken token)
+        public DiskTree ForPatch(CancellationToken token, HashSet<Node> removed = null)
         {
             var copy = new DiskTree(Rules);
             copy.Init(Location);
             if (copy.Key != Key || !Io.Identity(Location, out var current) ||
                 current.Id != Root.Id || current.Created != Root.Created)
                 throw new IOException(L.T("卷或根目录已变化，请重新扫描。", "Volume or root changed. Rescan."));
-            copy.Root = Root.Copy(null, token);
+            copy.NeedsReview = NeedsReview;
+            copy.Stamp = Stamp;
+            copy.Root = Root.Copy(null, token, removed);
             return copy;
         }
         public string IndexFile
@@ -590,7 +593,7 @@ namespace DiskLens
         void Sum(Node n, Dictionary<long, Node> seen, CancellationToken token)
         {
             n.Shared = false;
-            n.Incomplete = n.Skipped || n.Denied;
+            n.Incomplete = n.Skipped || n.Denied || n.Partial;
             n.Newest = n.Write;
             if (!n.IsDir)
             {
@@ -626,39 +629,8 @@ namespace DiskLens
                 n.Incomplete |= c.Incomplete;
             }
         }
-        // Patch only changed subtrees. Replacement is performed on a detached tree before publishing.
-        public void Patch(IEnumerable<string> paths, int threads, CancellationToken token)
+        public void Recount(CancellationToken token)
         {
-            var todo = new HashSet<Node>();
-            foreach (string path in paths)
-            {
-                if (!F.Inside(path, Location))
-                    continue;
-                var p = path;
-                Node dir = Find(p);
-                while ((dir == null || !dir.IsDir || dir.Skipped || dir.Denied || !Directory.Exists(p)) && p.Length > Location.Length)
-                {
-                    p = F.Dir(p);
-                    dir = Find(p);
-                }
-                if (dir != null)
-                    todo.Add(dir);
-            }
-            foreach (var n in todo.Where(x => !todo.Any(a => x != a && x.Inside(a))).ToArray())
-            {
-                token.ThrowIfCancellationRequested();
-                var branch = new DiskTree(Rules).Scan(n.Path, threads, token);
-                if (n.Parent == null)
-                {
-                    Root = branch.Root;
-                }
-                else
-                {
-                    branch.Root.Parent = n.Parent;
-                    branch.Root.Name = n.Name;
-                    n.Parent.Kids[n.Parent.Kids.IndexOf(n)] = branch.Root;
-                }
-            }
             Recompute(token);
             Errors.Clear();
             Folders = Skipped = Denied = 0;
@@ -684,8 +656,9 @@ namespace DiskLens
                 using (var z = new DeflateStream(f, CompressionLevel.Fastest, true))
                 using (var w = new BinaryWriter(new BufferedStream(z, 262144), Io.Utf))
                 {
-                    w.Write(0x534d4404);
+                    w.Write(0x534d4405);
                     w.Write(Key);
+                    w.Write(NeedsReview);
                     w.Write(Stamp);
                     w.Write(Seconds);
                     w.Write(Folders);
@@ -707,6 +680,7 @@ namespace DiskLens
             w.Write(n.Write);
             w.Write(n.Skipped);
             w.Write(n.Denied);
+            w.Write(n.Partial);
             if (!n.IsDir)
             {
                 w.Write(n.Allocated);
@@ -718,14 +692,14 @@ namespace DiskLens
                 foreach (var c in n.Kids)
                     WriteNode(w, c);
         }
-        Node ReadNode(BinaryReader r, Node parent, int depth)
+        Node ReadNode(BinaryReader r, Node parent, int depth, bool version5)
         {
             if (depth > 242)
                 throw new InvalidDataException();
             string name = r.ReadString();
             if (parent == null ? !F.Eq(name, Location) : name.Length == 0 || name.Length > 512 || name == "." || name == ".." || name.IndexOfAny(Invalid) >= 0)
                 throw new InvalidDataException();
-            var n = new Node { Name = name, Parent = parent, Flags = r.ReadUInt32(), Id = r.ReadInt64(), Created = r.ReadInt64(), Write = r.ReadInt64(), Skipped = r.ReadBoolean(), Denied = r.ReadBoolean() };
+            var n = new Node { Name = name, Parent = parent, Flags = r.ReadUInt32(), Id = r.ReadInt64(), Created = r.ReadInt64(), Write = r.ReadInt64(), Skipped = r.ReadBoolean(), Denied = r.ReadBoolean(), Partial = version5 && r.ReadBoolean() };
             if (!n.IsDir)
             {
                 n.Allocated = r.ReadInt64();
@@ -737,7 +711,7 @@ namespace DiskLens
                 throw new InvalidDataException();
             n.Kids = new List<Node>(Math.Min(8192, count));
             for (int i = 0; i < count; i++)
-                n.Kids.Add(ReadNode(r, n, depth + 1));
+                n.Kids.Add(ReadNode(r, n, depth + 1, version5));
             return n;
         }
         static readonly char[] Invalid = { '/', '\\', ':', '\0' };
@@ -750,8 +724,10 @@ namespace DiskLens
                 using (var z = new DeflateStream(stream, CompressionMode.Decompress))
                 using (var r = new BinaryReader(new BufferedStream(z, 262144), Io.Utf))
                 {
-                    if (r.ReadInt32() != 0x534d4404 || r.ReadString() != Key)
+                    int version = r.ReadInt32();
+                    if (version is not (0x534d4404 or 0x534d4405) || r.ReadString() != Key)
                         return false;
+                    NeedsReview = version == 0x534d4405 && r.ReadBoolean();
                     Stamp = r.ReadInt64();
                     Seconds = r.ReadDouble();
                     Folders = r.ReadInt64();
@@ -762,7 +738,7 @@ namespace DiskLens
                         return false;
                     for (int i = 0; i < count; i++)
                         Errors.Add(r.ReadString());
-                    Root = ReadNode(r, null, 0);
+                    Root = ReadNode(r, null, 0, version == 0x534d4405);
                 }
                 Win.Info cur;
                 if (!Io.Identity(path, out cur) || Root.Id != cur.Id || Root.Created != cur.Created)

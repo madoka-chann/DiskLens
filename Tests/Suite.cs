@@ -154,7 +154,7 @@ namespace DiskLens
                 Check(changed.Length != 0, "live watcher");
                 var cursor = Changes.Cursor(home);
                 var copy = cat.Tree.ForPatch(token);
-                copy.Patch(changed, 2, token);
+                copy.Patch(changed, token);
                 var target = F.Join(home, @"new\added.txt");
                 Check(cat.Tree.Find(target) == null && copy.Find(target) != null, "incremental patch keeps the displayed tree isolated");
                 var baseline = File.ReadAllBytes(copy.IndexFile);
@@ -169,7 +169,9 @@ namespace DiskLens
                 Console.WriteLine("Loaded " + loaded + " read cursor " + (old != null) + " changes " + (delta == null ? -1 : delta.Count));
                 var now = e.Build(home, false, true);
                 Console.WriteLine("NTFS journal cursor " + (cursor != null) + " recovered " + e.Recovered);
-                Check(now.Tree.Find(F.Join(home, @"new\added.txt")) != null && now.scanned > cat.scanned, "offline catch-up");
+                Check(e.Recovered && (delta != null
+                    ? now.Tree.Find(target) != null && now.scanned > cat.scanned
+                    : now.needsReview && now.scanned == cat.scanned), "offline catch-up or an explicit stale index, never a fallback scan");
                 var tmp = new DiskTree(rules);
                 Check(tmp.Load(home, token) && tmp.Bytes == now.scanned, "binary index round trip");
                 var previous = History.Read(now.key).Last();
@@ -177,6 +179,62 @@ namespace DiskLens
                 History.Snap(now, "2001-01-01");
                 Check(History.Read(now.key).Count == 2 && History.Changes(previous, null).Count > 0, "daily snapshot replacement");
             }
+        }
+        static void DeltaTests()
+        {
+            string scope = F.Join(home, "events");
+            foreach (string name in new[] { "one", "two", "three" })
+            {
+                Put(@"events\" + name + @"\package.json", 1, "{}");
+                Put(@"events\" + name + @"\package-lock.json", 1, "{}");
+                Put(@"events\" + name + @"\node_modules\dep\old.bin", 2100000);
+            }
+            var e = new Engine(rules, token) { Activity = false, Apps = false, Browsers = false };
+            bool requiresScan = false;
+            try { e.Build(scope, false, true); }
+            catch (IndexRequired) { requiresScan = true; }
+            Check(requiresScan, "missing index waits for manual scan");
+            var original = e.Build(scope, true, true);
+            var sentinel = Put(@"events\unreported.txt", 2345);
+            var nested = Put(@"events\one\not-reported.txt", 1234);
+            var announced = Put(@"events\one\reported.txt", 20480);
+            var delta = e.Update(original, [scope, F.Dir(announced), announced], true);
+            Check(delta.needsReview && delta.Tree.Find(announced)?.Logical == 20480 &&
+                delta.Tree.Find(sentinel) == null && delta.Tree.Find(nested) == null, "root overflow and folder event never enumerate unrelated files");
+            Check(original.Tree.Find(announced) == null && delta.files == original.files + 1, "point update leaves original view intact");
+            Io.Save(delta.Tree.IndexFile + ".cursor", Array.Empty<long>());
+            var cached = e.Build(scope, false, true);
+            Check(cached.needsReview && cached.Tree.Find(sentinel) == null && cached.Tree.Find(announced) != null,
+                "journal gap retains index and marks it incomplete");
+            var moved = F.Join(scope, "renamed.txt");
+            File.Move(announced, moved);
+            var renamed = e.Update(cached, [announced, moved], true);
+            Check(renamed.Tree.Find(announced) == null && renamed.Tree.Find(moved)?.Logical == 20480, "rename updates both ends");
+            var target = renamed.things.Single(g => g.title == "one").items.Single();
+            var stale = renamed.things.Single(g => g.title == "two").items.Single();
+            var untouched = renamed.things.Single(g => g.title == "three").items.Single();
+            var added = Put(@"events\two\node_modules\dep\fresh.bin", 6789);
+            var run = new Executor(rules, scope, token);
+            var after = e.Clean(renamed, [target, stale], run);
+            Check(run.Log.Count == 2 && run.Log[0].result == "done" && run.Log[1].result == "skipped" && File.Exists(added),
+                "changed nested directory prevents deletion without global preflight scan");
+            Check(after.Tree.Find(target.path) == null && after.Tree.Find(stale.path) != null &&
+                after.Items.Any(i => i.id == untouched.id) && !after.Items.Any(i => i.id == target.id),
+                "cleanup removes only successes and preserves untouched and skipped choices");
+            Check(after.scanned == renamed.scanned - target.bytes && after.categories.Values.Sum() == after.scanned &&
+                after.Tree.Find(sentinel) == null && renamed.Tree.Find(target.path) != null, "remaining allocation derived from executed items only");
+            var saved = new DiskTree(rules);
+            Check(saved.Load(scope, token) && saved.Find(target.path) == null && saved.Find(sentinel) == null &&
+                e.Last(scope, false).numbersExpired, "post-cleanup checkpoint and obsolete CLI numbers");
+            using var cancel = new CancellationTokenSource();
+            var interrupted = new Executor(rules, scope, cancel.Token) { Signal = (_, entry) => { if (entry != null) cancel.Cancel(); } };
+            var last = after.Items.Single(i => i.id == untouched.id);
+            var stopped = e.Clean(after, [last, after.Items.Single(i => i.id == stale.id)], interrupted);
+            Check(interrupted.Log.Count == 1 && stopped.Tree.Find(last.path) == null && stopped.Tree.Find(stale.path) != null,
+                "cancellation keeps finished changes and untouched items");
+            var rescanned = e.Build(scope, true, true);
+            Check(rescanned.Tree.Find(sentinel) != null && rescanned.Tree.Find(nested) != null && !rescanned.needsReview,
+                "only an explicit scan discovers unreported files");
         }
         static void Workflow(bool recycle)
         {
@@ -304,7 +362,7 @@ namespace DiskLens
             Put(@"cli\示例 project\package-lock.json", 1, "{}");
             Environment.SetEnvironmentVariable("SMD_HOME", F.Join(root, "cli-state"));
             Environment.SetEnvironmentVariable("SMD_LANG", "en");
-            var report = Io.Parse<Catalog>(Cli("things", project));
+            var report = Io.Parse<Catalog>(Cli("things", project, "--rescan"));
             Check(report.Items.Single().number == 1, "CLI item ids and Unicode path");
             Check(Cli("top", project, "--root", project, "-n", "1").Contains("node_modules"), "CLI index top");
             Check(Cli("reclaim", project, "--select", "1").Contains("\"dryRun\":true") && File.Exists(dep), "CLI dry run");
@@ -316,7 +374,7 @@ namespace DiskLens
             Check(Io.Parse<object[]>(Cli("bench", project)).Length == 4, "benchmark thread counts");
             Check(Io.Parse<object[]>(Cli("scan", project, F.Dir(project), "--threads", "2")).Length == 2, "CLI multiple roots");
             Put(@"cli\示例 project\node_modules\dep.bin", 2200000);
-            Cli("things", project);
+            Cli("things", project, "--rescan");
             Check(Cli("reclaim", project, "--select", "1", "--yes").Contains("\"result\":\"done\"") && !File.Exists(dep) && File.Exists(src), "reclaim only the verified number");
             Check(!Directory.Exists(F.Join(project, "node_modules")), "source is still accessible after reclaim");
         }
@@ -357,6 +415,7 @@ namespace DiskLens
                 Fixture();
                 BrowserTests();
                 LiveTests();
+                DeltaTests();
                 Workflow(args.Contains("--recycle"));
                 GitTests();
                 ModelTests();
