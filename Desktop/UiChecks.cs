@@ -90,6 +90,29 @@ internal sealed partial class Desk
                     throw new TimeoutException();
                 await Task.Delay(100);
             }
+            if (!demo && Environment.GetCommandLineArgs().Contains("--refresh-test"))
+            {
+                var sampleFolder = F.Join(path, "Users");
+                var small = data.Tree.Root.Dirs().FirstOrDefault(n => n.Files is > 10 and < 350 && n.Path != sampleFolder);
+                if (small == null)
+                    throw new Exception("No patch candidate");
+                string branch = small.Path;
+                small = null;
+                for (int i = 0; i < 4; i++)
+                {
+                    await Task.Delay(3700);
+                    using var process = Process.GetCurrentProcess();
+                    Write($"Refresh {i}   working set {process.WorkingSet64 >> 20} MiB   managed {GC.GetTotalMemory(false) >> 20} MiB");
+                    if (i == 3)
+                        break;
+                    var previous = new WeakReference(data.Tree);
+                    Refresh([branch]);
+                    while (refreshing)
+                        await Task.Delay(120);
+                    if (ReferenceEquals(previous.Target, data.Tree))
+                        throw new Exception("No new index");
+                }
+            }
             foreach (string key in new[] { "overview", "project", "media", "devCache", "model", "largeFile", "app", "appData", "browser", "files", "all", "system", "map", "timeline", "journal", "game", "codex", "extra" })
             {
                 Navigate(key);

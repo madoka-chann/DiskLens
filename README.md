@@ -1,6 +1,6 @@
 # 磁盘透视 · DiskLens
 
-[下载 Windows x64 版](https://github.com/madoka-chann/DiskLens/releases/latest/download/DiskLens-2.0.0-Windows-x64.zip) · [使用指南](docs/guide.md) · [功能对照](docs/features.md) · [English](#english)
+[下载 Windows x64 版](https://github.com/madoka-chann/DiskLens/releases/download/v2.0.1/DiskLens-2.0.1-Windows-x64.zip) · [使用指南](docs/guide.md) · [功能对照](docs/features.md) · [English](#english)
 
 找出哪一个项目、模型、应用或视频工程占满了磁盘。DiskLens 把磁盘占用、清理依据和恢复办法放在一起，执行前可以逐个核对。
 

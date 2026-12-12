@@ -261,16 +261,16 @@ namespace DiskLens
         public bool Inside(Node n)
         {
             for (var p = this; p != null; p = p.Parent)
-            if (p == n)
-                return true;
+                if (p == n)
+                    return true;
             return false;
         }
         public Node Child(string name)
         {
             if (Kids != null)
-            foreach (var k in Kids)
-            if (F.Eq(k.Name, name))
-                return k;
+                foreach (var k in Kids)
+                    if (F.Eq(k.Name, name))
+                        return k;
             return null;
         }
         public Node Find(string suffix)
@@ -287,10 +287,10 @@ namespace DiskLens
         public bool Has(params string[] names)
         {
             if (Kids != null)
-            foreach (var c in Kids)
-            foreach (var name in names)
-            if (F.Eq(c.Name, name))
-                return true;
+                foreach (var c in Kids)
+                    foreach (var name in names)
+                        if (F.Eq(c.Name, name))
+                            return true;
             return false;
         }
         public IEnumerable<Node> All()
@@ -302,21 +302,33 @@ namespace DiskLens
                 Node n = stack.Pop();
                 yield return n;
                 if (n.Kids != null)
-                for (int i = n.Kids.Count - 1; i >= 0; i--)
-                    stack.Push(n.Kids[i]);
+                    for (int i = n.Kids.Count - 1; i >= 0; i--)
+                        stack.Push(n.Kids[i]);
             }
         }
         public IEnumerable<Node> Dirs()
         {
             return All().Where(c => c.IsDir && !c.Skipped && !c.Denied);
         }
+        internal Node Copy(Node parent, CancellationToken token)
+        {
+            var result = (Node)MemberwiseClone();
+            result.Parent = parent;
+            if (Kids == null)
+                return result;
+            token.ThrowIfCancellationRequested();
+            result.Kids = new List<Node>(Kids.Count);
+            foreach (var child in Kids)
+                result.Kids.Add(child.Copy(result, token));
+            return result;
+        }
         public string Kind
         {
             get
             {
                 for (Node i = this; i != null; i = i.Parent)
-                if (i.Category != null)
-                    return i.Category;
+                    if (i.Category != null)
+                        return i.Category;
                 return "other";
             }
         }
@@ -358,6 +370,17 @@ namespace DiskLens
         {
             Rules = r;
         }
+        // Share immutable strings, keeping the graph displayed by the UI unchanged.
+        public DiskTree ForPatch(CancellationToken token)
+        {
+            var copy = new DiskTree(Rules);
+            copy.Init(Location);
+            if (copy.Key != Key || !Io.Identity(Location, out var current) ||
+                current.Id != Root.Id || current.Created != Root.Created)
+                throw new IOException(L.T("卷或根目录已变化，请重新扫描。", "Volume or root changed. Rescan."));
+            copy.Root = Root.Copy(null, token);
+            return copy;
+        }
         public string IndexFile
         {
             get
@@ -384,8 +407,8 @@ namespace DiskLens
             if (!Win.Plain(Location))
                 throw new IOException(L.T("路径不可用或包含链接。", "Folder unavailable or linked."));
             for (string d = Location; d.Length > 3; d = F.Dir(d))
-            if (Block(d))
-                throw new IOException(L.T("受保护目录", "Protected path") + "  " + d);
+                if (Block(d))
+                    throw new IOException(L.T("受保护目录", "Protected path") + "  " + d);
             var drive = new DriveInfo(Location.Substring(0, 1));
             if (drive.DriveType != DriveType.Fixed && drive.DriveType != DriveType.Removable)
                 throw new IOException(L.T("只支持本地磁盘", "Local disks only"));
@@ -413,9 +436,9 @@ namespace DiskLens
             else
                 Interlocked.Increment(ref Skipped);
             if (Errors.Count < 100)
-            lock (Errors)
-            if (Errors.Count < 100)
-                Errors.Add((denied ? "!  " : "–  ") + p);
+                lock (Errors)
+                    if (Errors.Count < 100)
+                        Errors.Add((denied ? "!  " : "–  ") + p);
         }
         // Win32 FILE_ID_BOTH_DIR_INFO stores names inline after a fixed 104-byte header.
         unsafe void Enumerate(Job j, byte[] data, Action<Job> add, CancellationToken cancel)
@@ -443,61 +466,61 @@ namespace DiskLens
                 var nodes = folder.Kids = new List<Node>();
                 long bytes = 0, files = 0;
                 fixed (byte* ptr = data)
-                while (true)
-                {
-                    cancel.ThrowIfCancellationRequested();
-                    if (!Win.GetFileInformationByHandleEx(h, 10, ptr, data.Length))
+                    while (true)
                     {
-                        int error = Marshal.GetLastWin32Error();
-                        if (error != 18 && error != 38)
-                            Missing(folder, j.Path, true);
-                        break;
-                    }
-                    for (int pos = 0; pos <= data.Length - 104;)
-                    {
-                        byte* v = ptr + pos;
-                        int next = *(int*)v, len = *(int*)(v + 60);
-                        if (len < 2 || (len & 1) != 0 || len > data.Length - 104 - pos)
+                        cancel.ThrowIfCancellationRequested();
+                        if (!Win.GetFileInformationByHandleEx(h, 10, ptr, data.Length))
                         {
-                            Missing(folder, j.Path, true);
+                            int error = Marshal.GetLastWin32Error();
+                            if (error != 18 && error != 38)
+                                Missing(folder, j.Path, true);
                             break;
                         }
-                        string name = new string((char*)(v + 104), 0, len / 2);
-                        pos = next > 0 && next <= data.Length - pos ? pos + next : data.Length;
-                        if (name == "." || name == "..")
-                            continue;
-                        var n = new Node { Parent = folder, Name = name, Flags = *(uint*)(v + 56), Id = *(long*)(v + 96), Write = *(long*)(v + 24), Created = *(long*)(v + 8) };
-                        nodes.Add(n);
-                        if ((n.Flags & Win.Bypass) != 0 || name.EndsWith(".") || name.EndsWith(" ") || F.Eq(name, ".git"))
+                        for (int pos = 0; pos <= data.Length - 104;)
                         {
-                            Missing(n, F.Join(j.Path, name), false);
-                            continue;
-                        }
-                        if (n.IsDir)
-                        {
-                            string path = F.Join(j.Path, name);
-                            if (Block(path))
+                            byte* v = ptr + pos;
+                            int next = *(int*)v, len = *(int*)(v + 60);
+                            if (len < 2 || (len & 1) != 0 || len > data.Length - 104 - pos)
                             {
-                                Missing(n, path, false);
+                                Missing(folder, j.Path, true);
+                                break;
+                            }
+                            string name = new string((char*)(v + 104), 0, len / 2);
+                            pos = next > 0 && next <= data.Length - pos ? pos + next : data.Length;
+                            if (name == "." || name == "..")
+                                continue;
+                            var n = new Node { Parent = folder, Name = name, Flags = *(uint*)(v + 56), Id = *(long*)(v + 96), Write = *(long*)(v + 24), Created = *(long*)(v + 8) };
+                            nodes.Add(n);
+                            if ((n.Flags & Win.Bypass) != 0 || name.EndsWith(".") || name.EndsWith(" ") || F.Eq(name, ".git"))
+                            {
+                                Missing(n, F.Join(j.Path, name), false);
                                 continue;
                             }
-                            add(new Job { N = n, Path = path, Depth = j.Depth + 1 });
-                        }
-                        else
-                        {
-                            n.Allocated = *(long*)(v + 48);
-                            n.Logical = *(long*)(v + 40);
-                            if (n.Allocated < 0 || n.Logical < 0)
+                            if (n.IsDir)
                             {
-                                n.Logical = n.Allocated = 0;
-                                Missing(n, F.Join(j.Path, name), true);
-                                continue;
+                                string path = F.Join(j.Path, name);
+                                if (Block(path))
+                                {
+                                    Missing(n, path, false);
+                                    continue;
+                                }
+                                add(new Job { N = n, Path = path, Depth = j.Depth + 1 });
                             }
-                            files++;
-                            bytes += n.Allocated;
+                            else
+                            {
+                                n.Allocated = *(long*)(v + 48);
+                                n.Logical = *(long*)(v + 40);
+                                if (n.Allocated < 0 || n.Logical < 0)
+                                {
+                                    n.Logical = n.Allocated = 0;
+                                    Missing(n, F.Join(j.Path, name), true);
+                                    continue;
+                                }
+                                files++;
+                                bytes += n.Allocated;
+                            }
                         }
                     }
-                }
                 Interlocked.Add(ref Files, files);
                 Interlocked.Add(ref Bytes, bytes);
             }
@@ -560,9 +583,9 @@ namespace DiskLens
             Bytes = Root.Size;
             Files = Root.Files;
             foreach (var list in Shared.Values)
-            foreach (var n in list)
-            for (var p = n; p != null && !p.Shared; p = p.Parent)
-                p.Shared = true;
+                foreach (var n in list)
+                    for (var p = n; p != null && !p.Shared; p = p.Parent)
+                        p.Shared = true;
         }
         void Sum(Node n, Dictionary<long, Node> seen, CancellationToken token)
         {
@@ -692,8 +715,8 @@ namespace DiskLens
             }
             w.Write(n.Kids == null ? 0 : n.Kids.Count);
             if (n.Kids != null)
-            foreach (var c in n.Kids)
-                WriteNode(w, c);
+                foreach (var c in n.Kids)
+                    WriteNode(w, c);
         }
         Node ReadNode(BinaryReader r, Node parent, int depth)
         {

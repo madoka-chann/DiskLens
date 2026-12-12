@@ -111,8 +111,8 @@ namespace DiskLens
         Node Owner(Node d)
         {
             for (Node p = d; p != null; p = p.Parent)
-            if (projects.ContainsKey(p) || IsProject(p))
-                return p;
+                if (projects.ContainsKey(p) || IsProject(p))
+                    return p;
             return null;
         }
         void Frames()

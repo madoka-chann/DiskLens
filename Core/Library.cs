@@ -47,8 +47,8 @@ namespace DiskLens
             string hub = FromEnv("HF_HUB_CACHE", FromEnv("HF_HOME", h + @"\.cache\huggingface") + @"\hub");
             Node hf = At(hub);
             if (hf != null)
-            foreach (var repo in hf.Children.Where(n => n.IsDir && (n.Name.StartsWith("models--") || n.Name.StartsWith("datasets--"))))
-                Model(repo, Regex.Replace(repo.Name, @"^(models|datasets)--", "").Replace("--", "/"), "Hugging Face", false);
+                foreach (var repo in hf.Children.Where(n => n.IsDir && (n.Name.StartsWith("models--") || n.Name.StartsWith("datasets--"))))
+                    Model(repo, Regex.Replace(repo.Name, @"^(models|datasets)--", "").Replace("--", "/"), "Hugging Face", false);
             foreach (var pair in new[] { new[] { FromEnv("MODELSCOPE_CACHE", h + @"\.cache\modelscope\hub"), "ModelScope" }, new[] { h + @"\.lmstudio\models", "LM Studio" } })
             {
                 var root = At(pair[0]);
@@ -57,8 +57,8 @@ namespace DiskLens
                 if (pair[1] == "ModelScope" && root.Child("models") != null)
                     root = root.Child("models");
                 foreach (var vendor in root.Children.Where(n => n.IsDir && !n.Name.StartsWith(".")))
-                foreach (var repo in vendor.Children.Where(n => n.IsDir && !n.Name.StartsWith(".")))
-                    Model(repo, vendor.Name + "/" + repo.Name, pair[1], pair[1] == "LM Studio");
+                    foreach (var repo in vendor.Children.Where(n => n.IsDir && !n.Name.StartsWith(".")))
+                        Model(repo, vendor.Name + "/" + repo.Name, pair[1], pair[1] == "LM Studio");
             }
             var ol = At(FromEnv("OLLAMA_MODELS", h + @"\.ollama\models"));
             if (ol != null && ol.Child("manifests") != null)
@@ -181,27 +181,27 @@ namespace DiskLens
             Cache(h + @"\.gradle\caches", "Gradle", null, null, false);
             var studio = At(l + @"\Microsoft\VisualStudio");
             if (studio != null)
-            foreach (var instance in studio.Children.Where(x => x.IsDir && !x.Incomplete && Regex.IsMatch(x.Name, @"^\d+\.\d+_")))
-            {
-                Cache(instance.Path + @"\ComponentModelCache", "Visual Studio · " + instance.Name, null, null, false);
-            }
+                foreach (var instance in studio.Children.Where(x => x.IsDir && !x.Incomplete && Regex.IsMatch(x.Name, @"^\d+\.\d+_")))
+                {
+                    Cache(instance.Path + @"\ComponentModelCache", "Visual Studio · " + instance.Name, null, null, false);
+                }
             var avds = At(FromEnv("ANDROID_AVD_HOME", h + @"\.android\avd"));
             if (avds != null)
-            foreach (var item in avds.Children.Where(x => x.IsDir && x.Ext == ".avd" && x.Has("config.ini") && !x.Skipped))
-            {
-                var g = Add("devCache", "Android · " + item.Name, item);
-                reserved.Add(item);
-                var config = avds.Child(Path.GetFileNameWithoutExtension(item.Name) + ".ini");
-                if (config == null || Io.Age(item.Modified) < 180)
+                foreach (var item in avds.Children.Where(x => x.IsDir && x.Ext == ".avd" && x.Has("config.ini") && !x.Skipped))
                 {
-                    Guide(g, T("在 Android Studio 的 Device Manager 中管理模拟器。", "Manage using Android Studio Device Manager."));
-                    continue;
+                    var g = Add("devCache", "Android · " + item.Name, item);
+                    reserved.Add(item);
+                    var config = avds.Child(Path.GetFileNameWithoutExtension(item.Name) + ".ini");
+                    if (config == null || Io.Age(item.Modified) < 180)
+                    {
+                        Guide(g, T("在 Android Studio 的 Device Manager 中管理模拟器。", "Manage using Android Studio Device Manager."));
+                        continue;
+                    }
+                    var c = Offer(g, "avd", T("半年未改动的模拟器", "Emulator unchanged for six months"), new[] { item, config }, "trash",
+                        T("模拟器和配置都将移入回收站，包含应用、快照与数据。", "Includes apps, snapshots and user data. The profile and configuration will be recycled."),
+                        T("从回收站还原目录与配置文件", "Restore both the directory and configuration"));
+                    c.action.owner = "emulator";
                 }
-                var c = Offer(g, "avd", T("半年未改动的模拟器", "Emulator unchanged for six months"), new[] { item, config }, "trash",
-                    T("模拟器和配置都将移入回收站，包含应用、快照与数据。", "Includes apps, snapshots and user data. The profile and configuration will be recycled."),
-                    T("从回收站还原目录与配置文件", "Restore both the directory and configuration"));
-                c.action.owner = "emulator";
-            }
             if (Runner.Find("docker") != null && At(l + @"\Docker") != null && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_HOST")))
             {
                 var stats = Runner.Query("docker", "system", "df", "--format", "{{.Type}}|{{.Reclaimable}}");
@@ -275,8 +275,8 @@ namespace DiskLens
             var chosen = envs.SelectMany(c => c.Nodes).Concat(uv.Nodes).ToArray();
             long bonus = 0;
             foreach (var links in tree.Shared.Values)
-            if (links.Any(n => n.Inside(uv.Nodes[0])) && links.Any(n => !n.Inside(uv.Nodes[0])) && links.All(n => chosen.Any(p => n.Inside(p))))
-                bonus += links[0].Allocated;
+                if (links.Any(n => n.Inside(uv.Nodes[0])) && links.Any(n => !n.Inside(uv.Nodes[0])) && links.All(n => chosen.Any(p => n.Inside(p))))
+                    bonus += links[0].Allocated;
             if (bonus < 50000000)
                 return;
             var combo = Offer(uv.Group, "combined", T("uv 与沉睡环境", "uv and sleeping environments"), chosen, "tool",
@@ -291,8 +291,8 @@ namespace DiskLens
             combo.covers.AddRange(envs.Select(i => i.id));
             combo.preselected = envs.All(i => i.preselected) && Io.Age(uv.Nodes[0].Modified) >= 7;
             if (combo.preselected)
-            foreach (var i in report.Items.Where(x => combo.covers.Contains(x.id)))
-                i.preselected = false;
+                foreach (var i in report.Items.Where(x => combo.covers.Contains(x.id)))
+                    i.preselected = false;
         }
         void OtherKinds()
         {

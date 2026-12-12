@@ -213,8 +213,8 @@ namespace DiskLens
                         if (json)
                             Console.WriteLine(Io.Json(list));
                         else
-                        foreach (var x in list)
-                            Console.WriteLine(Io.Date(x.createdAt) + "  " + x.result + "  " + x.method + "  " + F.Size(x.freed) + "  " + x.title + "  " + x.message + (x.restore == null ? "" : "   ↺ " + x.restore));
+                            foreach (var x in list)
+                                Console.WriteLine(Io.Date(x.createdAt) + "  " + x.result + "  " + x.method + "  " + F.Size(x.freed) + "  " + x.title + "  " + x.message + (x.restore == null ? "" : "   ↺ " + x.restore));
                         return 0;
                     }
                     if (cmd == "bench" || cmd == "scan")
@@ -222,32 +222,32 @@ namespace DiskLens
                         var paths = pos.Count > 0 ? pos.Select(Resolve).ToList() : new List<string> { Scope(cmd == "bench" && Directory.Exists(Io.Home + @"\workspace") ? Io.Home + @"\workspace" : Io.Os) };
                         var results = new List<object>();
                         foreach (string path in paths)
-                        foreach (int threads in cmd == "bench" ? new[] { 4, 8, 16, 32 } : new[] { engine.Threads })
-                        {
-                            var cur = Changes.Cursor(path);
-                            var t = new DiskTree(engine.Rules).Scan(path, threads, stop.Token);
-                            if (cmd == "scan" && pos.Count == 0)
+                            foreach (int threads in cmd == "bench" ? new[] { 4, 8, 16, 32 } : new[] { engine.Threads })
                             {
-                                t.Save();
-                                if (cur != null)
-                                    Io.Save(t.IndexFile + ".cursor", cur);
-                            }
-                            long unseen = path.Length == 3 ? Math.Max(0, t.Capacity - t.Free - t.Bytes) : 0;
-                            if (json)
-                                results.Add(new
+                                var cur = Changes.Cursor(path);
+                                var t = new DiskTree(engine.Rules).Scan(path, threads, stop.Token);
+                                if (cmd == "scan" && pos.Count == 0)
                                 {
-                                    path,
-                                    threads,
-                                    files = t.Files,
-                                    folders = t.Folders,
-                                    bytes = t.Bytes,
-                                    seconds = t.Seconds,
-                                    unseen,
-                                    duplicates = t.Duplicates
-                                });
-                            else
-                                Console.WriteLine("{0}   {1}   {2:N0} files   {3} threads   {4:F2}s   " + T("未扫描 {5}", "unseen {5}"), path, F.Size(t.Bytes), t.Files, threads, t.Seconds, F.Size(unseen));
-                        }
+                                    t.Save();
+                                    if (cur != null)
+                                        Io.Save(t.IndexFile + ".cursor", cur);
+                                }
+                                long unseen = path.Length == 3 ? Math.Max(0, t.Capacity - t.Free - t.Bytes) : 0;
+                                if (json)
+                                    results.Add(new
+                                    {
+                                        path,
+                                        threads,
+                                        files = t.Files,
+                                        folders = t.Folders,
+                                        bytes = t.Bytes,
+                                        seconds = t.Seconds,
+                                        unseen,
+                                        duplicates = t.Duplicates
+                                    });
+                                else
+                                    Console.WriteLine("{0}   {1}   {2:N0} files   {3} threads   {4:F2}s   " + T("未扫描 {5}", "unseen {5}"), path, F.Size(t.Bytes), t.Files, threads, t.Seconds, F.Size(unseen));
+                            }
                         if (json)
                             Console.WriteLine(Io.Json(results));
                         return 0;
@@ -265,8 +265,8 @@ namespace DiskLens
                         if (json)
                             Console.WriteLine(Io.Json(rows));
                         else
-                        foreach (var x in rows)
-                            Console.WriteLine(F.Size(x.bytes) + "   " + x.path + (x.shared ? " [shared]" : "") + (x.denied ? " [denied]" : "") + (x.skipped ? " [skipped]" : "") + (x.sparse ? " [sparse]" : ""));
+                            foreach (var x in rows)
+                                Console.WriteLine(F.Size(x.bytes) + "   " + x.path + (x.shared ? " [shared]" : "") + (x.denied ? " [denied]" : "") + (x.skipped ? " [skipped]" : "") + (x.sparse ? " [sparse]" : ""));
                         return 0;
                     }
                     if (!new[] { "things", "apps", "reclaim", "hibernate", "wake", "uninstall" }.Contains(cmd))
@@ -289,8 +289,8 @@ namespace DiskLens
                         if (json)
                             Console.WriteLine(Io.Json(commands.Distinct().ToArray()));
                         else
-                        foreach (string cmdLine in commands.Distinct())
-                            Console.WriteLine(cmdLine);
+                            foreach (string cmdLine in commands.Distinct())
+                                Console.WriteLine(cmdLine);
                         return 0;
                     }
                     var catalog = cmd == "things" || cmd == "apps" || opt.ContainsKey("--rescan") ? null : engine.Last(root);
@@ -338,8 +338,8 @@ namespace DiskLens
                         if (json)
                             Console.WriteLine(Io.Json(apps));
                         else
-                        foreach (var a in apps)
-                            Console.WriteLine(F.Size(a.bytes) + "   " + a.title + "  " + a.path + "  " + a.Activity + "  " + F.Size(a.items.Where(i => i.tier == 1).Sum(i => i.bytes)));
+                            foreach (var a in apps)
+                                Console.WriteLine(F.Size(a.bytes) + "   " + a.title + "  " + a.path + "  " + a.Activity + "  " + F.Size(a.items.Where(i => i.tier == 1).Sum(i => i.bytes)));
                         return 0;
                     }
                     var matches = apps.Where(g => F.Eq(g.title, first) || F.Eq(g.path, first) || g.path != null && F.Eq(F.Leaf(g.path), first)).ToArray();

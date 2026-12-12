@@ -145,12 +145,12 @@ namespace DiskLens
             catch
             {
                 foreach (var p in old.Reverse())
-                if (File.Exists(p.Value))
-                {
-                    if (File.Exists(p.Key))
-                        File.Move(p.Key, p.Key + suffix + ".failed");
-                    File.Move(p.Value, p.Key);
-                }
+                    if (File.Exists(p.Value))
+                    {
+                        if (File.Exists(p.Key))
+                            File.Move(p.Key, p.Key + suffix + ".failed");
+                        File.Move(p.Value, p.Key);
+                    }
                 throw;
             }
         }

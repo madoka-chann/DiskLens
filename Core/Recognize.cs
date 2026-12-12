@@ -75,8 +75,8 @@ namespace DiskLens
                 return n.Size;
             long sum = n.Size;
             foreach (var f in n.All())
-            if (!f.IsDir && f.Shared && f.Size != 0)
-                sum -= f.Size;
+                if (!f.IsDir && f.Shared && f.Size != 0)
+                    sum -= f.Size;
             return Math.Max(0, sum);
         }
         Choice Offer(Group g, string key, string label, IEnumerable<Node> roots, string op, string reason, string restore, bool pick = false)
@@ -131,8 +131,8 @@ namespace DiskLens
         bool Excluded(Node n)
         {
             for (var p = n; p != null; p = p.Parent)
-            if (reserved.Contains(p))
-                return true;
+                if (reserved.Contains(p))
+                    return true;
             return false;
         }
         public Catalog Run(bool activitySignals = true, bool browsers = true, bool apps = true)
@@ -181,8 +181,8 @@ namespace DiskLens
             if (n.IsDir)
             {
                 if (n.Kids != null)
-                foreach (var k in n.Kids)
-                    SumKinds(k, category);
+                    foreach (var k in n.Kids)
+                        SumKinds(k, category);
                 return;
             }
             long old;
@@ -216,11 +216,11 @@ namespace DiskLens
             }
             catch { yield break; }
             foreach (var file in files)
-            if ((Win.GetFileAttributesW(@"\\?\" + file) & Win.Bypass) == 0)
-                yield return file;
+                if ((Win.GetFileAttributesW(@"\\?\" + file) & Win.Bypass) == 0)
+                    yield return file;
             foreach (var sub in dirs)
-            foreach (var file in LocalFiles(sub, pattern, levels - 1))
-                yield return file;
+                foreach (var file in LocalFiles(sub, pattern, levels - 1))
+                    yield return file;
         }
         void Signals()
         {
@@ -254,12 +254,12 @@ namespace DiskLens
             try
             {
                 if (Win.Plain(basePath))
-                foreach (string d in Directory.GetDirectories(basePath))
-                {
-                    long newest = LocalFiles(d, "*.jsonl", 1).Select(f => Io.Unix(File.GetLastWriteTimeUtc(f).ToFileTimeUtc())).DefaultIfEmpty(0).Max();
-                    if (newest != 0)
-                        claude[F.Leaf(d).Trim('-')] = newest;
-                }
+                    foreach (string d in Directory.GetDirectories(basePath))
+                    {
+                        long newest = LocalFiles(d, "*.jsonl", 1).Select(f => Io.Unix(File.GetLastWriteTimeUtc(f).ToFileTimeUtc())).DefaultIfEmpty(0).Max();
+                        if (newest != 0)
+                            claude[F.Leaf(d).Trim('-')] = newest;
+                    }
             }
             catch { }
             foreach (string f in new[] { home + @"\.zsh_history", home + @"\.local\share\fish\fish_history", rules.Roaming + @"\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt" })
@@ -423,11 +423,11 @@ namespace DiskLens
             }
             string k = Regex.Replace(g.path, @"[^\p{L}\p{Nd}]", "-").Trim('-');
             foreach (var hit in claude)
-            if (hit.Value > g.lastActive && (F.Eq(k, hit.Key) || hit.Key.StartsWith(k + "-", StringComparison.OrdinalIgnoreCase)))
-            {
-                g.lastActive = hit.Value;
-                g.activitySource = "Claude Code";
-            }
+                if (hit.Value > g.lastActive && (F.Eq(k, hit.Key) || hit.Key.StartsWith(k + "-", StringComparison.OrdinalIgnoreCase)))
+                {
+                    g.lastActive = hit.Value;
+                    g.activitySource = "Claude Code";
+                }
             int age = Io.Age(g.lastActive);
             g.detail = age >= days ? T("沉睡 " + age + " 天", "Asleep for " + age + " days") : T("活跃项目", "Active project");
             g.items.RemoveAll(i => i.bytes < 1000000 && !i.estimateIsLowerBound);
@@ -439,8 +439,8 @@ namespace DiskLens
                 return;
             }
             if (g.items.Sum(i => i.bytes) < 20000000)
-            foreach (var i in g.items)
-                i.preselected = false;
+                foreach (var i in g.items)
+                    i.preselected = false;
         }
     }
 }

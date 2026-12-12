@@ -153,6 +153,15 @@ namespace DiskLens
                 var changed = live.Take(true);
                 Check(changed.Length != 0, "live watcher");
                 var cursor = Changes.Cursor(home);
+                var copy = cat.Tree.ForPatch(token);
+                copy.Patch(changed, 2, token);
+                var target = F.Join(home, @"new\added.txt");
+                Check(cat.Tree.Find(target) == null && copy.Find(target) != null, "incremental patch keeps the displayed tree isolated");
+                var baseline = File.ReadAllBytes(copy.IndexFile);
+                var cursorBefore = File.ReadAllBytes(copy.IndexFile + ".cursor");
+                e.Persist(e.Catalog(copy), cursor, false);
+                Check(baseline.SequenceEqual(File.ReadAllBytes(copy.IndexFile)) &&
+                    cursorBefore.SequenceEqual(File.ReadAllBytes(copy.IndexFile + ".cursor")), "report-only refresh preserves the offline checkpoint");
                 var disk = new DiskTree(rules);
                 var loaded = disk.Load(home, token);
                 var old = Io.Load<long[]>(disk.IndexFile + ".cursor");

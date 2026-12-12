@@ -75,42 +75,42 @@ namespace DiskLens
                 using (var set = query.Get())
                 {
                     foreach (ManagementObject p in set)
-                    using (p)
-                    {
-                        int id = Convert.ToInt32(p["ProcessId"]);
-                        if (id == self)
+                        using (p)
                         {
-                            verified = true;
-                            continue;
-                        }
-                        if (id <= 4)
-                            continue;
-                        string name = Path.GetFileNameWithoutExtension(Convert.ToString(p["Name"]));
-                        string exe = Convert.ToString(p["ExecutablePath"]), args = Convert.ToString(p["CommandLine"]);
-                        bool block = name != "" && (F.Eq(name, item.action.owner) || item.action.tool != "" && item.action.tool != "ollama" && F.Eq(name, item.action.tool));
-                        if (!block)
-                        foreach (string path in targets)
-                        {
-                            if (path == null || path.Length <= 3)
+                            int id = Convert.ToInt32(p["ProcessId"]);
+                            if (id == self)
+                            {
+                                verified = true;
                                 continue;
-                            if (exe != "" && F.Inside(exe, path) || args != "" && args.IndexOf(path, StringComparison.OrdinalIgnoreCase) >= 0)
+                            }
+                            if (id <= 4)
+                                continue;
+                            string name = Path.GetFileNameWithoutExtension(Convert.ToString(p["Name"]));
+                            string exe = Convert.ToString(p["ExecutablePath"]), args = Convert.ToString(p["CommandLine"]);
+                            bool block = name != "" && (F.Eq(name, item.action.owner) || item.action.tool != "" && item.action.tool != "ollama" && F.Eq(name, item.action.tool));
+                            if (!block)
+                                foreach (string path in targets)
+                                {
+                                    if (path == null || path.Length <= 3)
+                                        continue;
+                                    if (exe != "" && F.Inside(exe, path) || args != "" && args.IndexOf(path, StringComparison.OrdinalIgnoreCase) >= 0)
+                                    {
+                                        block = true;
+                                        break;
+                                    }
+                                }
+                            if (block)
                             {
-                                block = true;
-                                break;
+                                long start = 0;
+                                try
+                                {
+                                    using (var proc = Process.GetProcessById(id))
+                                        start = proc.StartTime.ToFileTimeUtc();
+                                }
+                                catch { }
+                                return new Blocker { name = name, path = exe, pid = id, start = start };
                             }
                         }
-                        if (block)
-                        {
-                            long start = 0;
-                            try
-                            {
-                                using (var proc = Process.GetProcessById(id))
-                                    start = proc.StartTime.ToFileTimeUtc();
-                            }
-                            catch { }
-                            return new Blocker { name = name, path = exe, pid = id, start = start };
-                        }
-                    }
                 }
             }
             catch { verified = false; }
@@ -223,8 +223,8 @@ namespace DiskLens
             token.ThrowIfCancellationRequested();
             string p = n.Path;
             if (n.IsDir && n.Kids != null)
-            foreach (var child in n.Kids)
-                Delete(child);
+                foreach (var child in n.Kids)
+                    Delete(child);
             if (!Win.Plain(F.Dir(p)))
                 throw new IOException(T("父目录发生变化", "Parent path changed"));
             using (var h = Win.CreateFileW(@"\\?\" + p, 0x10080, 0, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero))
@@ -246,24 +246,24 @@ namespace DiskLens
             // Build a freeze-style inventory from local metadata without executing project code.
             var site = n.Find(@"Lib\site-packages");
             if (site != null)
-            foreach (var d in site.Children.Where(x => x.IsDir && x.Name.EndsWith(".dist-info", StringComparison.OrdinalIgnoreCase)))
-            {
-                var meta = d.Find("METADATA");
-                if (meta == null || meta.Skipped)
-                    continue;
-                string name = null, version = null;
-                foreach (string line in File.ReadLines(meta.Path).Take(50))
+                foreach (var d in site.Children.Where(x => x.IsDir && x.Name.EndsWith(".dist-info", StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (line.StartsWith("Name: "))
-                        name = line.Substring(6);
-                    if (line.StartsWith("Version: "))
-                        version = line.Substring(9);
+                    var meta = d.Find("METADATA");
+                    if (meta == null || meta.Skipped)
+                        continue;
+                    string name = null, version = null;
+                    foreach (string line in File.ReadLines(meta.Path).Take(50))
+                    {
+                        if (line.StartsWith("Name: "))
+                            name = line.Substring(6);
+                        if (line.StartsWith("Version: "))
+                            version = line.Substring(9);
+                        if (name != null && version != null)
+                            break;
+                    }
                     if (name != null && version != null)
-                        break;
+                        lines.Add(name + "==" + version);
                 }
-                if (name != null && version != null)
-                    lines.Add(name + "==" + version);
-            }
             string note = F.Join(Io.Base, @"environments\" + Io.Key(n.Path) + "-" + Io.Now + ".txt");
             Io.Atomic(note, f => { byte[] b = Io.Utf.GetBytes(string.Join(Environment.NewLine, lines)); f.Write(b, 0, b.Length); });
             log.restore += (log.restore == null ? "" : " · ") + note;
@@ -353,8 +353,8 @@ namespace DiskLens
                 Verify(n, database);
             }
             if (a.profile == "venv" || a.profile == "combined")
-            foreach (var n in c.Nodes)
-                EnvironmentNote(n, log);
+                foreach (var n in c.Nodes)
+                    EnvironmentNote(n, log);
             token.ThrowIfCancellationRequested();
             switch (a.op)
             {
@@ -380,8 +380,8 @@ namespace DiskLens
                     break;
                 case "tool":
                     if (a.profile == "combined")
-                    foreach (var n in c.Nodes.Where(x => !F.Eq(x.Path, a.target)))
-                        Delete(n);
+                        foreach (var n in c.Nodes.Where(x => !F.Eq(x.Path, a.target)))
+                            Delete(n);
                     Tools.Execute(c, token);
                     break;
                 case "erase":

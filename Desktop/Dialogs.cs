@@ -214,8 +214,8 @@ internal sealed partial class Desk
                 if (c.action.op == "tool")
                     Put(p, Txt(c.action.Description(), 13, "Accent", false, true));
                 if (c.action.paths.Count <= 3)
-                foreach (string s in c.action.paths)
-                    Put(p, Txt(s, 12.5, "Muted", false, true));
+                    foreach (string s in c.action.paths)
+                        Put(p, Txt(s, 12.5, "Muted", false, true));
                 else
                 {
                     var all = new Expander { Header = T("查看全部路径", "Show all paths") + "   ·   " + c.action.paths.Count, Foreground = B("Muted"), FontSize = 13 };

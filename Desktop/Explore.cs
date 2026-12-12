@@ -213,15 +213,15 @@ internal sealed partial class Desk
                     using (var file = Win.CreateFileW(@"\\?\" + ads, 0x80000000, 7, IntPtr.Zero, 3, 0x200000, IntPtr.Zero))
                     {
                         if (!file.IsInvalid)
-                        using (var fs = new FileStream(file, FileAccess.Read))
-                        {
-                            byte[] buf = new byte[4096];
-                            string extra = Io.Utf.GetString(buf, 0, fs.Read(buf, 0, buf.Length));
-                            var m = System.Text.RegularExpressions.Regex.Match(extra, @"(?mi)^HostUrl=(https?://[^\s]+)");
-                            Uri uri;
-                            if (m.Success && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out uri))
-                                dlg.Text(T("下载来源  ", "Source  ") + uri.Host, 13, "Muted");
-                        }
+                            using (var fs = new FileStream(file, FileAccess.Read))
+                            {
+                                byte[] buf = new byte[4096];
+                                string extra = Io.Utf.GetString(buf, 0, fs.Read(buf, 0, buf.Length));
+                                var m = System.Text.RegularExpressions.Regex.Match(extra, @"(?mi)^HostUrl=(https?://[^\s]+)");
+                                Uri uri;
+                                if (m.Success && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out uri))
+                                    dlg.Text(T("下载来源  ", "Source  ") + uri.Host, 13, "Muted");
+                            }
                     }
                 }
             }
@@ -468,12 +468,12 @@ internal sealed partial class Desk
         {
             var strip = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
             foreach (var value in d.totals.OrderBy(x => x.Key))
-            if (value.Value > 0)
-            {
-                var part = new Border { Background = B(ColorOf(value.Key)), Height = 140 * value.Value / max };
-                Tip(part, d.date + "  " + Part(value.Key) + "  " + F.Size(value.Value));
-                Put(strip, part);
-            }
+                if (value.Value > 0)
+                {
+                    var part = new Border { Background = B(ColorOf(value.Key)), Height = 140 * value.Value / max };
+                    Tip(part, d.date + "  " + Part(value.Key) + "  " + F.Size(value.Value));
+                    Put(strip, part);
+                }
             strip.MaxWidth = 60;
             var b = Button(strip, () => { activeDay = d.date; Paint(true); });
             b.Padding = Pad(2, 5);

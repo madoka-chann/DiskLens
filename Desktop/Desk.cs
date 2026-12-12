@@ -76,6 +76,7 @@ internal sealed partial class Desk
     string page = "overview", path = "", query = "", status = "", sort = "size", mapPath = "", currentDevices = "";
     int seq;
     long lastRefresh;
+    long lastCheckpoint;
     CancellationTokenSource cancel = new CancellationTokenSource();
     Engine engine;
     Live live;
@@ -440,8 +441,9 @@ internal sealed partial class Desk
     void Chrome()
     {
         Text("Brand").Text = T("磁盘透视", "DiskLens");
-        Text("Version").Text = (demo ? T("演示模式", "Demo") : T("DiskLens", "Windows")) + "   /   2.0";
-        W.Title = (L.En ? "DiskLens" : "磁盘透视 · DiskLens") + "  2.0" + (demo ? T("  ·  演示", "  ·  Demo") : "");
+        var version = typeof(Desk).Assembly.GetName().Version.ToString(3);
+        Text("Version").Text = (demo ? T("演示模式", "Demo") : T("DiskLens", "Windows")) + "   /   " + version;
+        W.Title = (L.En ? "DiskLens" : "磁盘透视 · DiskLens") + "  " + version + (demo ? T("  ·  演示", "  ·  Demo") : "");
         El<Button>("Details").Content = T("扫描详情", "Scan details");
         var foot = El<StackPanel>("Bottom");
         foot.Children.Clear();
@@ -502,7 +504,8 @@ internal sealed partial class Desk
             Status(string.Format(T("正在扫描  ·  {0:N0} 个文件  ·  {1}    {2}", "Scanning  ·  {0:N0} files  ·  {1}    {2}"), t.Files, F.Size(t.Bytes), t.Current), true);
             return;
         }
-        if (!working && !refreshing && live != null && live.Running && prefs.Watch && Io.Now - lastRefresh >= 25 && tick % 4 == 0)
+        int delay = W.IsActive ? 25 : W.IsVisible && W.WindowState != WindowState.Minimized ? 90 : 240;
+        if (!working && !refreshing && live != null && live.Running && prefs.Watch && Io.Now - lastRefresh >= delay && tick % 4 == 0)
         {
             var changes = live.Take();
             if (changes.Length > 0)
@@ -617,6 +620,8 @@ internal sealed partial class Desk
             if (closed || seq != revision)
                 return;
             working = false;
+            engine = null;
+            lastCheckpoint = Io.Now;
             Load(r, same);
         }
         catch (OperationCanceledException) { }
@@ -636,6 +641,8 @@ internal sealed partial class Desk
         int id = seq;
         refreshing = true;
         var root = data.root;
+        var snapshot = data.Tree;
+        bool checkpoint = Io.Now - lastCheckpoint >= 300;
         var e = NewEngine(cancel.Token);
         Status(T("正在更新变化的目录…", "Refreshing changed folders…"), true);
         try
@@ -643,17 +650,22 @@ internal sealed partial class Desk
             var fresh = await Task.Run(() =>
             {
                 var cursor = Changes.Cursor(root);
-                var tree = new DiskTree(rules);
-                if (!tree.Load(root, e.Token))
+                if (changes.Any(p => F.Eq(p, root)))
                     return e.Build(root, true, true);
+                var sw = Stopwatch.StartNew();
+                var tree = snapshot.ForPatch(e.Token);
                 tree.Patch(changes, 6, e.Token);
                 var c = e.Catalog(tree);
+                c.seconds = sw.Elapsed.TotalSeconds;
                 c.createdAt = tree.Stamp;
-                e.Persist(c, cursor);
+                e.Persist(c, cursor, checkpoint);
                 return c;
             });
+            snapshot = null;
             if (id != seq || closed || cleaning)
                 return;
+            if (checkpoint)
+                lastCheckpoint = Io.Now;
             refreshing = false;
             Load(fresh, true);
         }
@@ -683,6 +695,18 @@ internal sealed partial class Desk
         Ready();
         Paint(same);
         UpdateTray();
+        if (!demo && report.files >= 100000)
+            _ = ReleaseOldIndex(seq);
+    }
+    async Task ReleaseOldIndex(int revision)
+    {
+        // Let navigation, thumbnail tasks and the scan state machine release references.
+        await Task.Delay(2400);
+        if (closed || revision != seq || working || refreshing || cleaning)
+            return;
+        if (GC.GetGCMemoryInfo().TotalCommittedBytes < 256L * 1024 * 1024)
+            return;
+        await Task.Run(() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true));
     }
     public void Error(Exception ex)
     {

@@ -126,21 +126,21 @@ namespace DiskLens
             Map.Clear();
             int j = 0;
             foreach (var g in things)
-            foreach (var item in g.items)
-            {
-                item.Group = g;
-                if (!item.Enabled)
-                    continue;
-                if (number)
-                    item.number = ++j;
-                foreach (var path in item.action.paths)
+                foreach (var item in g.items)
                 {
-                    List<Choice> list;
-                    if (!Map.TryGetValue(path, out list))
-                        Map[path] = list = new List<Choice>();
-                    list.Add(item);
+                    item.Group = g;
+                    if (!item.Enabled)
+                        continue;
+                    if (number)
+                        item.number = ++j;
+                    foreach (var path in item.action.paths)
+                    {
+                        List<Choice> list;
+                        if (!Map.TryGetValue(path, out list))
+                            Map[path] = list = new List<Choice>();
+                        list.Add(item);
+                    }
                 }
-            }
         }
         public static readonly string[] Order = { "project", "media", "devCache", "model", "app", "appData", "system", "largeFile", "browser", "game", "codex" };
     }
@@ -196,11 +196,11 @@ namespace DiskLens
                     {
                         bool found = false;
                         for (var p = n; p != null; p = p.Parent)
-                        if (chosen.Contains(p))
-                        {
-                            found = true;
-                            break;
-                        }
+                            if (chosen.Contains(p))
+                            {
+                                found = true;
+                                break;
+                            }
                         any |= found;
                         all &= found;
                     }
@@ -377,8 +377,8 @@ namespace DiskLens
                 day = DateTime.Now.ToString("yyyy-MM-dd");
             var d = new Day { date = day, free = c.volumeFree, capacity = c.volumeTotal, totals = c.categories };
             foreach (var g in c.things)
-            if (g.kind != "system")
-                d.records.Add(new Record { id = g.id, kind = g.kind, title = g.title, path = g.path, bytes = g.bytes });
+                if (g.kind != "system")
+                    d.records.Add(new Record { id = g.id, kind = g.kind, title = g.title, path = g.path, bytes = g.bytes });
             Io.Save(FileFor(c.key, day), d);
         }
         public static List<Day> Read(string key)

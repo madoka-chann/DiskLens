@@ -196,8 +196,8 @@ internal sealed partial class Desk
         Put(quick, desc);
         Margin(Main, Box(quick, "Soft", 19, 16), M(0, 0, 0, 4));
         if (showPlan)
-        foreach (var group in plan.Items.GroupBy(c => c.Group))
-            GroupRow(group.Key, group.ToList(), true);
+            foreach (var group in plan.Items.GroupBy(c => c.Group))
+                GroupRow(group.Key, group.ToList(), true);
         Section(T("分类", "Categories"), T("点击卡片查看条目与恢复方法", "Select a card for details and restore steps"));
         var cards = new UniformGrid { Columns = 3, Margin = M(-5, -4, -5, -4) };
         foreach (string cat in new[] { "project", "media", "devCache", "model", "largeFile", "app", "appData", "browser", "game", "codex", "system", "map" })
@@ -467,12 +467,12 @@ internal sealed partial class Desk
         if (c.action.op == "tool")
             Put(col, Txt(c.action.Description(), 12.5, "Muted", false, true));
         if (c.action.op == "uninstall" || c.action.paths.Count > 1)
-        foreach (var p in c.action.paths.Take(5))
-        {
-            var text = Txt(p, 12, "Muted");
-            Tip(text, p);
-            Margin(col, text, M(0, 3));
-        }
+            foreach (var p in c.action.paths.Take(5))
+            {
+                var text = Txt(p, 12, "Muted");
+                Tip(text, p);
+                Margin(col, text, M(0, 3));
+            }
         if (c.action.paths.Count > 5)
             Put(col, Txt("… " + c.action.paths.Count + T(" 个路径", " paths"), 12, "Muted"));
         foreach (var warning in c.warnings)
@@ -523,8 +523,8 @@ internal sealed partial class Desk
         {
             line(new object[] { "date", "kind", "name", "path", "allocated", "free" });
             foreach (var day in History.Read(data.key))
-            foreach (var row in day.records)
-                line(new object[] { day.date, row.kind, row.title, row.path, row.bytes, day.free });
+                foreach (var row in day.records)
+                    line(new object[] { day.date, row.kind, row.title, row.path, row.bytes, day.free });
         }
         else if (page == "files" || page == "all" || page == "map")
         {
@@ -536,8 +536,8 @@ internal sealed partial class Desk
         {
             line(new object[] { "kind", "group", "number", "item", "path", "bytes", "estimate", "selected", "reason", "action", "restore", "warnings" });
             foreach (var g in page == "overview" ? data.things : VisibleGroups())
-            foreach (var c in g.items)
-                line(new object[] { g.kind, g.title, c.number, c.label, c.path, c.bytes, c.estimate, selected.Contains(c.id), c.reason, c.action.Description(), c.restore, string.Join(" ", c.warnings) });
+                foreach (var c in g.items)
+                    line(new object[] { g.kind, g.title, c.number, c.label, c.path, c.bytes, c.estimate, selected.Contains(c.id), c.reason, c.action.Description(), c.restore, string.Join(" ", c.warnings) });
         }
         File.WriteAllText(name, sb.ToString(), new UTF8Encoding(true));
         Status(T("已导出  ", "Exported  ") + name);

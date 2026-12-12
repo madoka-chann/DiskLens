@@ -32,18 +32,18 @@ internal static class DeviceInfo
             query.Options.Timeout = TimeSpan.FromSeconds(3);
             using var copies = query.Get();
             foreach (ManagementObject item in copies)
-            using (item)
-            {
-                if (!F.Eq((string)item["VolumeName"], volume.ToString()))
-                    continue;
-                count++;
-                if (item["InstallDate"] is string raw)
+                using (item)
                 {
-                    DateTime when = ManagementDateTimeConverter.ToDateTime(raw);
-                    if (when > latest)
-                        latest = when;
+                    if (!F.Eq((string)item["VolumeName"], volume.ToString()))
+                        continue;
+                    count++;
+                    if (item["InstallDate"] is string raw)
+                    {
+                        DateTime when = ManagementDateTimeConverter.ToDateTime(raw);
+                        if (when > latest)
+                            latest = when;
+                    }
                 }
-            }
             if (count == 0)
                 return null;
             return count + L.T(" 个快照", " snapshots") + (latest == default ? "" : "   ·   " + latest.ToString("yyyy-MM-dd HH:mm"));

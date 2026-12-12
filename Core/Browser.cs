@@ -153,14 +153,14 @@ namespace DiskLens
             }
             var packages = At(rules.Local + @"\Packages");
             if (packages != null)
-            foreach (var app in packages.Children.Where(d => d.Name.StartsWith("TheBrowserCompany.Arc_", StringComparison.OrdinalIgnoreCase)))
-            {
-                var root = app.Find(@"LocalCache\Local\Arc\User Data");
-                if (root == null)
-                    continue;
-                foreach (var p in root.Children.Where(n => n.IsDir && n.Has("History", "Cookies", "Web Data")))
-                    Browser("Arc", "Arc", p, false, null);
-            }
+                foreach (var app in packages.Children.Where(d => d.Name.StartsWith("TheBrowserCompany.Arc_", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var root = app.Find(@"LocalCache\Local\Arc\User Data");
+                    if (root == null)
+                        continue;
+                    foreach (var p in root.Children.Where(n => n.IsDir && n.Has("History", "Cookies", "Web Data")))
+                        Browser("Arc", "Arc", p, false, null);
+                }
             foreach (var spec in new[] { @"Firefox|firefox|Mozilla\Firefox", @"Zen|zen|zen", @"LibreWolf|librewolf|librewolf", @"Waterfox|waterfox|Waterfox", @"Floorp|floorp|Floorp" })
             {
                 var b = spec.Split('|');
@@ -197,12 +197,12 @@ namespace DiskLens
                     return;
                 var list = new List<Node> { n };
                 if (key == "history")
-                foreach (var side in new[] { "Top Sites", "Shortcuts", "Network Action Predictor", "HistoryEmbeddings" })
-                {
-                    var sideDb = p.Find(side);
-                    if (sideDb != null && BrowserStore.Count(sideDb.Path, "sites") > 0)
-                        list.Add(sideDb);
-                }
+                    foreach (var side in new[] { "Top Sites", "Shortcuts", "Network Action Predictor", "HistoryEmbeddings" })
+                    {
+                        var sideDb = p.Find(side);
+                        if (sideDb != null && BrowserStore.Count(sideDb.Path, "sites") > 0)
+                            list.Add(sideDb);
+                    }
                 var c = Offer(g, key, label, list, "erase", why, null);
                 c.records = count;
                 c.bytes = 0;

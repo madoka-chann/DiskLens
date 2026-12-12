@@ -261,12 +261,12 @@ namespace DiskLens
                     c.warnings.Add(T("卸载程序可能要求管理员确认，应用本体不一定可恢复。", "May request UAC. The installed program may not be recoverable."));
                 var caches = new List<Node>();
                 foreach (var d in matches)
-                foreach (var suffix in TypicalCaches.Concat(new[] { @"User Data\Default\Cache", @"User Data\Default\Code Cache", @"User Data\Default\GPUCache" }))
-                {
-                    var f = d.Find(suffix);
-                    if (f != null && f.IsDir && f.Size > 0)
-                        caches.Add(f);
-                }
+                    foreach (var suffix in TypicalCaches.Concat(new[] { @"User Data\Default\Cache", @"User Data\Default\Code Cache", @"User Data\Default\GPUCache" }))
+                    {
+                        var f = d.Find(suffix);
+                        if (f != null && f.IsDir && f.Size > 0)
+                            caches.Add(f);
+                    }
                 if (caches.Sum(n => n.Size) >= 1000000)
                 {
                     var clean = Offer(g, "appcache", T("只清缓存，保留应用", "Keep app, remove caches"), caches, "delete",

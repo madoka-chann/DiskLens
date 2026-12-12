@@ -376,20 +376,20 @@ namespace DiskLens
                 }
             }
             if (sequences != null)
-            foreach (var pair in sequences)
-            {
-                Tot t = pair.Value;
-                if (t.N < 30)
+                foreach (var pair in sequences)
                 {
-                    other.Merge(t);
-                    continue;
+                    Tot t = pair.Value;
+                    if (t.N < 30)
+                    {
+                        other.Merge(t);
+                        continue;
+                    }
+                    Row x = Group(Kind.Media, "疑似帧序列  ·  " + leaf + "  /  " + pair.Key, p,
+                      "发现至少 30 张具有相同前缀的连续编号格式图片。未匹配到同名成片，可能是原始图片或中间素材。请先检查工程。");
+                    t.To(x);
+                    Record(x);
+                    frames.Add(x);
                 }
-                Row x = Group(Kind.Media, "疑似帧序列  ·  " + leaf + "  /  " + pair.Key, p,
-                  "发现至少 30 张具有相同前缀的连续编号格式图片。未匹配到同名成片，可能是原始图片或中间素材。请先检查工程。");
-                t.To(x);
-                Record(x);
-                frames.Add(x);
-            }
             if (game.B >= F.MB)
             {
                 Row x = Group(Kind.Game, leaf + "  ·  资源包", p);
@@ -411,21 +411,21 @@ namespace DiskLens
             else
                 rest.Merge(other);
             if (dirs != null)
-            foreach (string d in dirs)
-            {
-                Tot unassigned;
-                Tot sub = Walk(d, depth + 1, group, cache, out unassigned);
-                total.Merge(sub);
-                if (depth == 0)
+                foreach (string d in dirs)
                 {
-                    Row child = Folder(d);
-                    sub.To(child);
-                    R.Children.Add(child);
-                    Remainder(unassigned, d, true);
+                    Tot unassigned;
+                    Tot sub = Walk(d, depth + 1, group, cache, out unassigned);
+                    total.Merge(sub);
+                    if (depth == 0)
+                    {
+                        Row child = Folder(d);
+                        sub.To(child);
+                        R.Children.Add(child);
+                        Remainder(unassigned, d, true);
+                    }
+                    else
+                        rest.Merge(unassigned);
                 }
-                else
-                    rest.Merge(unassigned);
-            }
             if (group != null && outer == null)
                 Record(group);
             return total;

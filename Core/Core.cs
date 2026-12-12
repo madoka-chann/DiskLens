@@ -358,8 +358,8 @@ namespace DiskLens
             if (!Win.Plain(path))
                 throw new IOException("路径不可读，或包含链接、挂载点、云端占位符。请选择本地目录。");
             for (string p = path; p.Length > 3; p = F.Dir(p))
-            if (Block(F.Leaf(p), p))
-                throw new IOException("已保护的目录不参与扫描。");
+                if (Block(F.Leaf(p), p))
+                    throw new IOException("已保护的目录不参与扫描。");
             DriveInfo d = new DriveInfo(path.Substring(0, 1));
             if ((d.DriveType != DriveType.Fixed && d.DriveType != DriveType.Removable) || !F.Eq(d.DriveFormat, "NTFS"))
                 throw new IOException("此版本支持本地 NTFS 磁盘。");

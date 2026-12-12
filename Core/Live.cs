@@ -103,7 +103,9 @@ namespace DiskLens
         }
         public Live(DiskTree t)
         {
-            this.t = t;
+            // A watcher only needs volume scope and exclusion rules. Holding the initial
+            // snapshot here would keep every node on the first scan alive indefinitely.
+            this.t = new DiskTree(t.Rules) { Location = t.Location };
             if (t.External)
                 return;
             try
@@ -138,8 +140,8 @@ namespace DiskLens
             if (F.Inside(path, Io.Base) || F.Inside(path, t.Rules.Local + @"\DiskLens") || F.Inside(path, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
                 return;
             for (var d = F.Dir(path); d.Length > 3; d = F.Dir(d))
-            if (t.Block(d))
-                return;
+                if (t.Block(d))
+                    return;
             lock (gate)
             {
                 if (dirty.Count > 200)
@@ -241,7 +243,7 @@ namespace DiskLens
                 Persist(fresh, cursor);
             return fresh;
         }
-        public void Persist(Catalog report, long[] cursor = null)
+        public void Persist(Catalog report, long[] cursor = null, bool saveIndex = true)
         {
             var t = report.Tree;
             Token.ThrowIfCancellationRequested();
@@ -249,11 +251,15 @@ namespace DiskLens
                 return;
             if (t.Location.Length == 3 || !F.Inside(Io.Base, t.Location))
             {
-                Io.Save(t.IndexFile + ".cursor", new long[0]);
-                t.Save();
+                // The cursor must describe the last persisted index, never a newer report.
+                if (saveIndex)
+                {
+                    Io.Save(t.IndexFile + ".cursor", new long[0]);
+                    t.Save();
+                }
                 Io.Save(t.ReportFile, report);
                 History.Snap(report);
-                if (cursor != null)
+                if (saveIndex && cursor != null)
                     Io.Save(t.IndexFile + ".cursor", cursor);
             }
         }
