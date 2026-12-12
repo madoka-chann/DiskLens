@@ -156,6 +156,7 @@ internal sealed partial class Desk
             d.Win.Close();
             bool rebuild = prefs.Activity != draft.Activity || prefs.Browsers != draft.Browsers || prefs.Language != draft.Language || prefs.Days != draft.Days;
             bool pre = prefs.Preselect != draft.Preselect;
+            bool watch = prefs.Watch != draft.Watch;
             prefs = draft;
             prefs.Locale();
             Theme();
@@ -167,29 +168,33 @@ internal sealed partial class Desk
                     MakeTray();
                 else
                     DropTray();
-                if (live != null)
-                {
-                    live.Dispose();
-                    live = null;
-                }
-                if (prefs.Watch && data != null && !working)
-                    live = new Live(data.Tree);
             }
-            if (demo)
+            if (rebuild || demo)
             {
-                Load(Demo.Make(path), false);
+                ForgetOthers();
+                Forget(active);
+                Scan(path, true);
                 return;
             }
-            if (pre && data != null)
+            if (pre)
+                perDrive.Clear();
+            foreach (var session in sessions)
             {
-                selected.Clear();
-                if (prefs.Preselect)
-                    selected.UnionWith(data.Items.Where(i => i.preselected).Select(i => i.id));
+                if (watch)
+                {
+                    session.Watcher?.Dispose();
+                    session.Watcher = prefs.Watch && session.Worker == null && session.Report != null
+                        ? new Live(session.Report.Tree) : null;
+                }
+                if (pre && session.Report != null)
+                {
+                    session.Selected.Clear();
+                    if (prefs.Preselect)
+                        session.Selected.UnionWith(session.Report.Items.Where(i => i.preselected).Select(i => i.id));
+                }
             }
-            if (rebuild)
-                Scan(path, true);
-            else if (!working)
-                Paint(true);
+            if (!working && data != null)
+                Display(true);
         }, "primary");
         d.Show();
     }
@@ -367,6 +372,7 @@ internal sealed partial class Desk
                         finally { busy = false; d.Body.IsEnabled = true; }
                         d.Win.Close();
                         Notice(T(result.Summary, "Done " + result.Done + "   Skipped " + result.Miss) + "\n" + string.Join("\n", result.Messages.Take(6)));
+                        ForgetOthers();
                         if (!working)
                             Scan(path, true);
                     }, operation == Operation.Erase ? "danger" : "outline");

@@ -70,19 +70,18 @@ internal sealed partial class Desk
     internal Window W;
     public bool Started;
     Settings prefs;
-    bool demo, dark, closed, working, refreshing, cleaning, exit, testing;
+    bool demo, dark, closed, cleaning, exit, testing;
     readonly Rules rules = new Rules();
-    internal Catalog data;
-    string page = "overview", path = "", query = "", status = "", sort = "size", mapPath = "", currentDevices = "";
-    int seq;
-    long lastRefresh;
-    long lastCheckpoint;
-    CancellationTokenSource cancel = new CancellationTokenSource();
-    Engine engine;
-    Live live;
+    string page = "overview", query = "", status = "", sort = "size", mapPath = "", currentDevices = "";
+    string path => active.Root;
+    Catalog data => active.Report;
+    bool working => active.Worker != null;
+    bool refreshing => active.Refreshing;
+    Live live => active.Watcher;
+    HashSet<string> selected => active.Selected;
     TrayIcon tray;
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(340) };
-    readonly HashSet<string> selected = new HashSet<string>(), expanded = new HashSet<string>();
+    readonly HashSet<string> expanded = new HashSet<string>();
     readonly Dictionary<string, IBrush> brushes = new Dictionary<string, IBrush>();
     readonly Dictionary<string, HashSet<string>> perDrive = new Dictionary<string, HashSet<string>>(Io.CI);
     readonly Dictionary<string, Button> nav = new Dictionary<string, Button>();
@@ -364,10 +363,9 @@ internal sealed partial class Desk
                 return;
             }
             closed = true;
-            cancel.Cancel();
+            foreach (var session in sessions)
+                session.Stop();
             timer.Stop();
-            if (live != null)
-                live.Dispose();
             DropTray();
             if (pendingUpdate != null)
                 try
@@ -389,7 +387,7 @@ internal sealed partial class Desk
         {
             if (cleaning && e.Key == Key.Escape)
             {
-                cancel.Cancel();
+                active.Cancel.Cancel();
                 e.Handled = true;
                 return;
             }
@@ -425,17 +423,11 @@ internal sealed partial class Desk
         Started = true;
         Chrome();
         timer.Start();
-        if (demo)
-        {
-            path = @"C:\";
-            Load(Demo.Make(), false);
-            return;
-        }
-        if (!testing && prefs.Tray)
+        if (!demo && !testing && prefs.Tray)
             MakeTray();
-        currentDevices = Devices();
-        Scan(location, false);
-        if (!testing && prefs.Automatic && Io.Now - prefs.Checked >= 86400)
+        currentDevices = demo ? "" : Devices();
+        Scan(demo ? @"C:\" : location, false);
+        if (!demo && !testing && prefs.Automatic && Io.Now - prefs.Checked >= 86400)
             CheckUpdate(false);
     }
     void Chrome()
@@ -474,16 +466,22 @@ internal sealed partial class Desk
             {
                 var added = current.Split('|').Except(currentDevices.Split('|')).ToArray();
                 currentDevices = current;
-                if (!Directory.Exists(path))
+                foreach (var session in sessions.ToArray())
+                    if (!session.IsCurrent())
+                        Forget(session);
+                if (!sessions.Contains(active))
                 {
                     Scan(Io.Os, false);
                     return;
                 }
                 Sidebar();
-                if (added.Length > 0 && added[0].Length == 3 && !working && !refreshing)
+                if (added.Length > 0 && added[0].Length == 3 && !working && !refreshing &&
+                    !sessions.Any(s => F.Eq(s.Root, added[0])))
                 {
-                    string root = added[0];
-                    Task.Run(() => { try { new Engine(rules, CancellationToken.None) { Activity = false, Browsers = false, Apps = false }.Build(root, true, true); } catch { } });
+                    var mounted = new DiskSession(added[0]);
+                    sessions.Insert(1, mounted);
+                    TrimSessions();
+                    Build(mounted, true);
                 }
             }
         }
@@ -498,14 +496,13 @@ internal sealed partial class Desk
                 UpdateTray();
             }
         }
-        if (working && engine != null && engine.Tree != null)
+        if (active.Worker?.Tree is { } t)
         {
-            var t = engine.Tree;
             Status(string.Format(T("正在扫描  ·  {0:N0} 个文件  ·  {1}    {2}", "Scanning  ·  {0:N0} files  ·  {1}    {2}"), t.Files, F.Size(t.Bytes), t.Current), true);
             return;
         }
         int delay = W.IsActive ? 25 : W.IsVisible && W.WindowState != WindowState.Minimized ? 90 : 240;
-        if (!working && !refreshing && live != null && live.Running && prefs.Watch && Io.Now - lastRefresh >= delay && tick % 4 == 0)
+        if (!working && !refreshing && live != null && live.Running && prefs.Watch && Io.Now - active.LastRefresh >= delay && tick % 4 == 0)
         {
             var changes = live.Take();
             if (changes.Length > 0)
@@ -526,68 +523,21 @@ internal sealed partial class Desk
         var title = demo ? T("演示数据", "Demo") : live != null && live.Running ? T("实时", "Live") : T("未跟踪", "Not tracking");
         Status(title + "    ·    " + Io.Date(data.createdAt) + "    ·    " + data.files.ToString("N0") + T(" 个文件", " files") + "    ·    " + F.Size(data.scanned) + "    ·    " + T("已跳过 ", "Skipped ") + (data.denied + data.skipped).ToString("N0"));
     }
-    void Stop()
+    void ShowStopped()
     {
-        seq++;
-        cancel.Cancel();
-        working = refreshing = false;
-        Bar.Children.Clear();
-        if (data != null)
-        {
-            path = data.root;
-            Paint();
-        }
-        else
-        {
-            Sidebar();
-            Toolbar();
-            Main.Children.Clear();
-            Put(Main, Txt(T("扫描已停止。请选择磁盘或文件夹。", "Scan stopped. Choose a folder or disk.")));
-        }
-        Status(T("已停止", "Stopped"), true);
+        Sidebar();
+        Toolbar();
+        Main.Children.Clear();
+        Put(Main, Txt(T("扫描已停止。请选择磁盘或文件夹。", "Scan stopped. Choose a folder or disk.")));
+        UpdateTray();
     }
     Engine NewEngine(CancellationToken ct)
     {
         return new Engine(rules, ct) { Days = prefs.Days, Activity = prefs.Activity, Browsers = prefs.Browsers };
     }
-    public async void Scan(string dest, bool force)
+    void ShowProgress()
     {
-        if (cleaning)
-            return;
-        if (demo)
-        {
-            path = dest;
-            page = "overview";
-            Load(Demo.Make(dest), false);
-            return;
-        }
-        if (string.IsNullOrEmpty(dest))
-            dest = Io.Os;
-        int revision = ++seq;
-        cancel.Cancel();
-        cancel = new CancellationTokenSource();
-        var ct = cancel.Token;
-        if (live != null)
-        {
-            live.Dispose();
-            live = null;
-        }
-        bool same = data != null && F.Eq(dest, data.root);
-        if (!same)
-        {
-            if (data != null)
-                perDrive[data.root] = new HashSet<string>(selected);
-            selected.Clear();
-            expanded.Clear();
-            page = "overview";
-            mapPath = "";
-            query = "";
-        }
-        path = dest;
-        working = true;
-        refreshing = false;
-        engine = NewEngine(ct);
-        var worker = engine;
+        UpdateTray();
         Sidebar();
         Toolbar();
         Main.Children.Clear();
@@ -606,44 +556,24 @@ internal sealed partial class Desk
         var msg = Txt(T("只读扫描，可随时停止或切换磁盘", "Read-only scan. Stop or change disk at any time."), 13, "Muted");
         msg.HorizontalAlignment = HorizontalAlignment.Center;
         Margin(box, msg, M(0, 12));
+        if (active.Preview != null)
+        {
+            text.Text = T("正在补齐最新改动", "Catching up");
+            msg.Text = active.Preview;
+        }
         Put(Main, box);
         Status(T("正在载入索引…", "Loading index…"), true);
-        try
-        {
-            var r = await Task.Run(() => worker.Build(dest, force, true, old => Dispatcher.UIThread.Post(new Action(() =>
-            {
-                if (revision != seq || !working)
-                    return;
-                text.Text = T("正在补齐最新改动", "Catching up");
-                msg.Text = T("上次扫描 ", "Previous scan ") + Io.Date(old.createdAt) + "  ·  " + F.Size(old.scanned);
-            }))));
-            if (closed || seq != revision)
-                return;
-            working = false;
-            engine = null;
-            lastCheckpoint = Io.Now;
-            Load(r, same);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception e)
-        {
-            if (closed || revision != seq)
-                return;
-            working = false;
-            Stop();
-            Error(e);
-        }
     }
     async void Refresh(string[] changes)
     {
         if (data == null || cleaning || working || refreshing || demo)
             return;
-        int id = seq;
-        refreshing = true;
+        var session = active;
+        session.Refreshing = true;
         var root = data.root;
         var snapshot = data.Tree;
-        bool checkpoint = Io.Now - lastCheckpoint >= 300;
-        var e = NewEngine(cancel.Token);
+        bool checkpoint = Io.Now - session.LastCheckpoint >= 300;
+        var e = NewEngine(session.Cancel.Token);
         Status(T("正在更新变化的目录…", "Refreshing changed folders…"), true);
         try
         {
@@ -662,47 +592,28 @@ internal sealed partial class Desk
                 return c;
             });
             snapshot = null;
-            if (id != seq || closed || cleaning)
+            if (e.Token.IsCancellationRequested || closed)
                 return;
             if (checkpoint)
-                lastCheckpoint = Io.Now;
-            refreshing = false;
-            Load(fresh, true);
+                session.LastCheckpoint = Io.Now;
+            session.Refreshing = false;
+            Load(session, fresh);
         }
-        catch (Exception ex) { if (id == seq) { refreshing = false; lastRefresh = Io.Now; Status(T("实时更新暂停，请按 F5。", "Live refresh paused. Press F5. ") + ex.Message, true); } }
-    }
-    internal void Load(Catalog report, bool same)
-    {
-        data = report;
-        path = report.root;
-        lastRefresh = Io.Now;
-        if (!same)
+        catch (Exception ex)
         {
-            selected.Clear();
-            HashSet<string> previousIds;
-            if (perDrive.TryGetValue(path, out previousIds))
-                selected.UnionWith(previousIds);
-            else if (prefs.Preselect)
-                selected.UnionWith(data.Items.Where(i => i.preselected).Select(i => i.id));
+            if (e.Token.IsCancellationRequested || closed)
+                return;
+            session.Refreshing = false;
+            session.LastRefresh = Io.Now;
+            if (session == active)
+                Status(T("实时更新暂停，请按 F5。", "Live refresh paused. Press F5. ") + ex.Message, true);
         }
-        selected.IntersectWith(data.Items.Where(i => i.Enabled).Select(i => i.id));
-        if (!demo && prefs.Watch && (live == null || !same))
-        {
-            if (live != null)
-                live.Dispose();
-            live = new Live(report.Tree);
-        }
-        Ready();
-        Paint(same);
-        UpdateTray();
-        if (!demo && report.files >= 100000)
-            _ = ReleaseOldIndex(seq);
     }
-    async Task ReleaseOldIndex(int revision)
+    async Task ReleaseOldIndex()
     {
         // Let navigation, thumbnail tasks and the scan state machine release references.
         await Task.Delay(2400);
-        if (closed || revision != seq || working || refreshing || cleaning)
+        if (closed || cleaning || sessions.Any(s => s.Worker != null || s.Refreshing))
             return;
         if (GC.GetGCMemoryInfo().TotalCommittedBytes < 256L * 1024 * 1024)
             return;
@@ -801,7 +712,7 @@ internal sealed partial class Desk
             b.Padding = Pad(10, 0);
             if (on)
                 b.Background = B("#2D63DA");
-            b.IsEnabled = !working && !cleaning;
+            b.IsEnabled = !working && !cleaning && data != null;
             nav[k] = b;
             Put(rail, b);
         };
@@ -828,6 +739,8 @@ internal sealed partial class Desk
             Right(row, Txt(F.Size(space), 12, on ? "Accent" : "Muted"));
             Put(row, Txt(drive.Substring(0, 2) + T("  可用", "  free"), 13, on ? "Accent" : "Ink", on));
             var b = Button(row, () => Scan(drive, false));
+            b.Tag = drive;
+            AutomationProperties.SetName(b, drive);
             b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             b.Height = 31;
             b.Padding = Pad(10, 0);

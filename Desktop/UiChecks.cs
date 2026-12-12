@@ -83,6 +83,15 @@ internal sealed partial class Desk
             if (!refused)
                 throw new Exception("Altered update accepted");
             Write("PASS update digest");
+            var args = Environment.GetCommandLineArgs();
+            int other = Array.IndexOf(args, "--switch-test");
+            if (!demo && other >= 0)
+            {
+                await CheckSwitching(Io.Full(args[other + 1]), Write);
+                Write("UI PASS");
+                desktop.Shutdown(0);
+                return;
+            }
             var start = DateTime.UtcNow;
             while (data == null)
             {
@@ -159,9 +168,17 @@ internal sealed partial class Desk
             await Capture(W, "compact");
             if (demo)
             {
-                Scan(@"D:\", false);
+                var original = data;
+                var selection = selected.ToArray();
+                ClickDrive(@"C:\");
+                if (data != original || working)
+                    throw new Exception("Repeated drive click restarted the scan");
+                ClickDrive(@"D:\");
                 await Capture(W, "external");
-                Scan(@"C:\", false);
+                ClickDrive(@"C:\");
+                if (data != original || !selected.SetEquals(selection))
+                    throw new Exception("Drive results or selection lost");
+                Write("PASS repeat click and switch back");
                 RunPlan(new Plan(Picks(), data.Tree));
                 await Task.Delay(1700);
                 if (cleaning)
@@ -172,5 +189,92 @@ internal sealed partial class Desk
             desktop.Shutdown(0);
         }
         catch (Exception ex) { Write(ex.ToString()); desktop.Shutdown(1); }
+    }
+    void ClickDrive(string root)
+    {
+        var button = El<StackPanel>("Sidebar").Children.OfType<Button>()
+            .Single(b => F.Eq(b.Tag as string, root));
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+    }
+
+    async Task CheckSwitching(string otherRoot, Action<string> write)
+    {
+        prefs.Watch = true;
+        var first = active;
+        var pending = first.Worker ?? throw new Exception("Expected pending scan");
+        void Choose(string root)
+        {
+            if (root.Length == 3)
+                ClickDrive(root);
+            else
+                Scan(root, false);
+        }
+        Choose(first.Root);
+        if (active.Worker != pending)
+            throw new Exception("Repeated click restarted the initial scan");
+        Choose(otherRoot);
+        var second = active;
+        var next = second.Worker;
+        Choose(first.Root);
+        if (first == second || next == null || active.Worker != pending || pending.Token.IsCancellationRequested)
+            throw new Exception("Initial scan was not resumed");
+        Choose(otherRoot);
+        if (active.Worker != next || next.Token.IsCancellationRequested)
+            throw new Exception("Second scan was not resumed");
+        write("PASS repeated clicks and switching during initial scans");
+        var elapsed = Stopwatch.StartNew();
+        while (first.Worker != null || second.Worker != null)
+        {
+            if (elapsed.Elapsed.TotalSeconds > 240)
+                throw new TimeoutException("Initial scans");
+            await Task.Delay(100);
+        }
+        if (active != second || data == null || first.Report == null)
+            throw new Exception("Background completion replaced the active volume");
+        write($"PASS both reports ready in {elapsed.Elapsed.TotalSeconds:F1} s");
+        var reports = new[] { first.Report, second.Report };
+        var watchers = new[] { first.Watcher, second.Watcher };
+        var stamps = reports.Select(r => File.GetLastWriteTimeUtc(r.Tree.IndexFile)).ToArray();
+        var ids = selected.ToArray();
+        selected.Clear();
+        var timings = new List<double>();
+        for (int i = 0; i < 10; i++)
+        {
+            int pos = i % 2;
+            elapsed.Restart();
+            Choose(reports[pos].root);
+            W.UpdateLayout();
+            timings.Add(elapsed.Elapsed.TotalMilliseconds);
+            if (working || data != reports[pos] || live != watchers[pos] || !F.Eq(Text("PathText").Text, path) ||
+                Text("Heading").Text != Label("overview") || pos == 1 && selected.Count != 0)
+                throw new Exception("Index, label or selection changed");
+            await Task.Delay(45);
+        }
+        if (!stamps.SequenceEqual(reports.Select(r => File.GetLastWriteTimeUtc(r.Tree.IndexFile))))
+            throw new Exception("Switching rewrote an index");
+        selected.UnionWith(ids);
+        write($"PASS 10 switches, no rebuilds, mean {timings.Average():F1} ms, max {timings.Max():F1} ms through layout");
+        var branch = data.Tree.Root.Dirs().FirstOrDefault(n => n.Parent != null && n.Files is > 0 and < 100 && !n.Incomplete);
+        if (branch != null)
+        {
+            Refresh([branch.Path]);
+            Choose(first.Root);
+            while (second.Refreshing)
+                await Task.Delay(100);
+            if (data != reports[0] || second.Report == reports[1])
+                throw new Exception("Inactive refresh changed the current drive or was discarded");
+            Choose(second.Root);
+            if (working || data != second.Report)
+                throw new Exception("Refreshed report was not reused");
+            write("PASS background refresh updates only its own volume");
+        }
+        var current = data;
+        Scan(path, true);
+        if (!working)
+            throw new Exception("Explicit rescan ignored");
+        Stop();
+        if (working || data != current)
+            throw new Exception("Stop failed to restore the previous result");
+        write("PASS explicit rescan and stop");
     }
 }

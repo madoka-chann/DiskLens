@@ -271,10 +271,9 @@ internal sealed partial class Desk
         if (cleaning)
             return;
         cleaning = true;
-        refreshing = false;
-        seq++;
-        cancel.Cancel();
-        cancel = new CancellationTokenSource();
+        ForgetOthers();
+        active.Stop();
+        var cancel = active.Cancel = new CancellationTokenSource();
         var token = cancel.Token;
         var before = demo ? data.volumeFree : Io.Free(path);
         var clock = Stopwatch.StartNew();
@@ -390,9 +389,9 @@ internal sealed partial class Desk
         Bar.Children.Clear();
         cleaning = false;
         El<StackPanel>("Bottom").IsEnabled = true;
-        Put(Bar, Button(T("完成", "Done"), () => { showPlan = false; Scan(path, true); }, "primary"));
+        Put(Bar, Button(T("完成", "Done"), () => { showPlan = false; Forget(active); Scan(path, true); }, "primary"));
         Status(T("点击完成后重新扫描。", "Click Done to refresh results."));
-        lastRefresh = Io.Now + 86400;
+        active.LastRefresh = Io.Now + 86400;
         El<ScrollViewer>("Viewer").ScrollToHome();
     }
 }
