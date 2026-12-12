@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/Cli/">
+    <Project Path="Cli/smd.csproj" />
+  </Folder>
+  <Folder Name="/Core/">
+    <Project Path="Core/DiskLens.Core.csproj" />
+  </Folder>
+  <Folder Name="/Desktop/">
+    <Project Path="Desktop/DiskLens.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/DiskLens.Tests.csproj" />
+  </Folder>
+</Solution>

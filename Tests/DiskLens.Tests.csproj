@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <StartupObject>DiskLens.Suite</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/DiskLens.Core.csproj" />
+    <ProjectReference Include="../Cli/smd.csproj" />
+  </ItemGroup>
+</Project>

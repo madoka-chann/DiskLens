@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest>../app.manifest</ApplicationManifest>
+    <ApplicationIcon>DiskLens.ico</ApplicationIcon>
+    <AssemblyTitle>磁盘透视 · DiskLens</AssemblyTitle>
+    <Description>Windows 本地磁盘分析和空间管理</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/DiskLens.Core.csproj" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="TKCode.Arc" Version="1.3.3" />
+    <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="1.3.3" />
+    <AvaloniaResource Include="DiskLens.ico" />
+  </ItemGroup>
+</Project>

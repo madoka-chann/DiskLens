@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApplicationManifest>../app.manifest</ApplicationManifest>
+    <ApplicationIcon>../Desktop/DiskLens.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/DiskLens.Core.csproj" />
+  </ItemGroup>
+</Project>

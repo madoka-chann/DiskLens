@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.Styling;
+using Avalonia.Automation;
+using Arc = TKCode.Arc;
+using CheckBox = TKCode.Arc.Checkbox;
+using Path = System.IO.Path;
+using Window = Avalonia.Controls.Window;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+namespace DiskLens;
+
+internal sealed partial class Desk
+{
+    internal async void RunUiTests(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        string folder = Path.Combine(AppContext.BaseDirectory, "test-output");
+        Directory.CreateDirectory(folder);
+        string prefix = !demo ? "local-" : L.En ? "en-" : "zh-";
+        var log = Path.Combine(folder, prefix + "ui.txt");
+        File.WriteAllText(log, "");
+        void Write(string message)
+        {
+            File.AppendAllText(log, message + Environment.NewLine);
+        }
+        async Task Capture(Window w, string key)
+        {
+            await Task.Delay(210);
+            var root = (Control)w.Content;
+            w.UpdateLayout();
+            var size = root.Bounds.Size;
+            if (size.Width < 290 || size.Height < 105)
+                throw new Exception("Invalid size " + key + " " + size);
+            var surface = new PixelSize((int)size.Width, (int)size.Height);
+            using var shot = new RenderTargetBitmap(surface, new Vector(96, 96));
+            shot.Render(root);
+            shot.Save(Path.Combine(folder, prefix + key + ".png"), new PngBitmapEncoderOptions());
+            Write("PASS " + key + " " + surface);
+        }
+        async Task DialogCheck(string key, Action show)
+        {
+            lastDialog = null;
+            show();
+            await Task.Delay(150);
+            var dialog = lastDialog ?? throw new Exception("Missing " + key);
+            await Capture(dialog.Win, key);
+            if (key == "confirm" && dialog.Actions.Children.OfType<Button>().Last().IsEnabled)
+                throw new Exception("Confirmation enabled before review");
+            if (key == "settings" && !dialog.Body.GetVisualDescendants().OfType<Arc.Switch>().Any())
+                throw new Exception("Missing Arc switch");
+            dialog.Win.Close();
+        }
+        try
+        {
+            var sample = new byte[] { 1, 2, 3, 4 };
+            var asset = new Updater.Asset { name = "smd.exe", size = sample.Length, browser_download_url = Project + "/releases/download/v2.0.0/smd.exe", digest = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(sample)) };
+            Updater.Validate(sample, asset, "v2.0.0", "smd.exe");
+            sample[0] = 9;
+            bool refused = false;
+            try
+            {
+                Updater.Validate(sample, asset, "v2.0.0", "smd.exe");
+            }
+            catch (InvalidDataException) { refused = true; }
+            if (!refused)
+                throw new Exception("Altered update accepted");
+            Write("PASS update digest");
+            var start = DateTime.UtcNow;
+            while (data == null)
+            {
+                if ((DateTime.UtcNow - start).TotalSeconds > 120)
+                    throw new TimeoutException();
+                await Task.Delay(100);
+            }
+            foreach (string key in new[] { "overview", "project", "media", "devCache", "model", "largeFile", "app", "appData", "browser", "files", "all", "system", "map", "timeline", "journal", "game", "codex", "extra" })
+            {
+                Navigate(key);
+                if (key == "project" && data.things.FirstOrDefault(g => g.kind == "project") is Group g)
+                {
+                    expanded.Add(g.id);
+                    Paint();
+                }
+                await Capture(W, key);
+            }
+            Navigate("overview");
+            if (demo)
+            {
+                int before = Picks().Count;
+                var first = Picks().First();
+                Toggle(first, false);
+                Navigate("media");
+                Navigate("devCache");
+                if (Picks().Count != before - 1)
+                    throw new Exception("Selection lost between pages");
+                Toggle(first, true);
+                Navigate("project");
+                find.Text = "Aurora";
+                await Task.Delay(100);
+                if (VisibleGroups().Single().title != "Aurora Notes")
+                    throw new Exception("Search filter");
+                Navigate("map");
+                Drill(data.Tree.Root.Kids.First());
+                if (Focus().Parent != data.Tree.Root)
+                    throw new Exception("Map drill down");
+                Drill(data.Tree.Root);
+                Navigate("overview");
+                Write("PASS selection, search and map drill-down");
+            }
+            await DialogCheck("settings", Preferences);
+            await DialogCheck("details", Details);
+            if (Picks().Count > 0)
+            {
+                await DialogCheck("confirm", ConfirmPlan);
+                await DialogCheck("selection", () => SelectionSheet());
+            }
+            W.Width = 990;
+            W.Height = 645;
+            await Capture(W, "compact");
+            if (demo)
+            {
+                Scan(@"D:\", false);
+                await Capture(W, "external");
+                Scan(@"C:\", false);
+                RunPlan(new Plan(Picks(), data.Tree));
+                await Task.Delay(1700);
+                if (cleaning)
+                    throw new Exception("Simulation did not finish");
+                await Capture(W, "result");
+            }
+            Write("UI PASS");
+            desktop.Shutdown(0);
+        }
+        catch (Exception ex) { Write(ex.ToString()); desktop.Shutdown(1); }
+    }
+}

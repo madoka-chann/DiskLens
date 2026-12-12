@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.16" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.16" />
+    <InternalsVisibleTo Include="DiskLens" />
+    <InternalsVisibleTo Include="smd" />
+    <InternalsVisibleTo Include="DiskLens.Tests" />
+  </ItemGroup>
+</Project>

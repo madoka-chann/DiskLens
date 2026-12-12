@@ -1,0 +1,64 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        x:Class="DiskLens.Shell" Width="1280" Height="900" MinWidth="930" MinHeight="615"
+        WindowStartupLocation="CenterScreen" Title="DiskLens" Icon="/DiskLens.ico"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}">
+ <Window.Styles>
+   <Style Selector="Button.plain">
+    <Setter Property="Template">
+     <ControlTemplate>
+      <Border x:Name="Outer" Background="{TemplateBinding Background}" CornerRadius="9" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+        <Grid>
+         <Border x:Name="Overlay" CornerRadius="8" />
+         <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+     </ControlTemplate>
+    </Setter>
+   </Style>
+   <Style Selector="Button.plain:pointerover /template/ Border#Overlay"><Setter Property="Background" Value="#16818FAD"/></Style>
+   <Style Selector="Button.plain:pressed /template/ Border#Overlay"><Setter Property="Background" Value="#31738EA0"/></Style>
+   <Style Selector="Button.plain:focus-visible /template/ Border#Outer"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+   <Style Selector="Button.plain:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+ </Window.Styles>
+ <Grid ColumnDefinitions="232,*" Background="{DynamicResource Canvas}">
+   <Border Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,1,0">
+    <Grid RowDefinitions="72,*,Auto" Margin="13,0">
+     <StackPanel Orientation="Horizontal" Margin="10,0" Spacing="11" VerticalAlignment="Center">
+      <Border Background="#285DE1" Width="38" Height="38" CornerRadius="11">
+       <Panel><Ellipse Width="22" Height="22" Stroke="#ACC5FE" StrokeThickness="3.5"/>
+       <Path Data="M 19,19 L 28,10" Stroke="White" StrokeThickness="4" StrokeLineCap="Round"/></Panel>
+      </Border>
+      <StackPanel VerticalAlignment="Center"><TextBlock Name="Brand" FontSize="17" FontWeight="Bold"/><TextBlock Name="Version" FontSize="11.5" Foreground="{DynamicResource Muted}"/></StackPanel>
+     </StackPanel>
+     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Margin="0,0,-11,0"><StackPanel Name="Sidebar" Margin="0,0,11,0"/></ScrollViewer>
+     <StackPanel Grid.Row="2" Name="Bottom" Margin="0,7,0,10"/>
+    </Grid>
+   </Border>
+   <Grid Grid.Column="1" RowDefinitions="68,*,Auto,36">
+    <DockPanel Margin="26,0,24,0">
+     <StackPanel Name="Actions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"/>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Name="Heading" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Name="PathText" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" FontSize="12.5" Margin="0,3,0,0"/>
+     </StackPanel>
+    </DockPanel>
+    <Grid Grid.Row="1">
+     <ScrollViewer Name="Viewer" HorizontalScrollBarVisibility="Disabled" Padding="26,4,26,20">
+       <StackPanel Name="Page" MaxWidth="1480"/>
+     </ScrollViewer>
+     <Grid Name="MapHost" Margin="26,0,26,6" IsVisible="False"/>
+    </Grid>
+    <Border Grid.Row="2" Name="PlanPanel" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,1" Padding="25,10" IsVisible="False">
+     <DockPanel Name="PlanBar"/>
+    </Border>
+    <DockPanel Grid.Row="3" Margin="25,0,22,0">
+     <arc:Button Name="Details" DockPanel.Dock="Right" Variant="Text" Size="Small"/>
+     <Ellipse Name="StatusDot" Width="7" Height="7" Fill="#23B588" Margin="0,0,8,0" VerticalAlignment="Center"/>
+     <TextBlock Name="Status" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </DockPanel>
+   </Grid>
+ </Grid>
+</Window>
